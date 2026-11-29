@@ -1,3 +1,9 @@
+## [0.3.7](https://github.com/hegemony-sh/hegemony-secret-plugins/compare/v0.3.6...v0.3.7) (2026-11-29)
+
+### Bug Fixes
+
+* match release files against SHA256SUMS exactly ([9e86a67](https://github.com/hegemony-sh/hegemony-secret-plugins/commit/9e86a676bf05d5a3c12bf06ca7c177416b766457))
+
 ## [0.3.6](https://github.com/hegemony-sh/hegemony-secret-plugins/compare/v0.3.5...v0.3.6) (2026-11-06)
 
 ### Bug Fixes
