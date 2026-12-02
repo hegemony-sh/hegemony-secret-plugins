@@ -173,9 +173,10 @@ sdists to PyPI with trusted publishing and PEP 740 attestations; it runs in
 the `pypi` environment, so a maintainer approves it. That job lives in this
 repository's workflow because trusted publishing does not work inside a
 reusable workflow. There is no manual step any more: do not bump versions or
-push `v*` tags by hand. The workflow needs a `RELEASE_TOKEN` repository or
-organization secret; the shared workflow fails fast with a clear message when
-it is empty.
+push `v*` tags by hand. The workflow releases as the organisation's
+`hegemony-release` GitHub App, from the `RELEASE_APP_CLIENT_ID` variable and the
+`RELEASE_APP_PRIVATE_KEY` secret set at organisation level; the shared workflow
+fails fast with a clear message when the key is empty.
 
 | Commits since the last tag | Release |
 |---|---|
