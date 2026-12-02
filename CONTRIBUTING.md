@@ -262,7 +262,7 @@ uv run --frozen --group fuzz python fuzz/run_campaign.py --seconds 60
 `--seconds 0` replays all corpus inputs, reports each failing filename and
 fails after completing replay. CI replays the deterministic seed corpus on
 every change. A PR that changes `fuzz/`, `.clusterfuzzlite/` or the workflow
-also runs ClusterFuzzLite for 60 seconds.
+also runs ClusterFuzzLite, for one minute shared by all targets.
 `fuzz/seed_corpus.py` generates readable UTF-8 seeds, including boundary cases.
 When fixing a discovered bug, add both a seed and a unit regression.
 
