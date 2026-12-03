@@ -1,3 +1,9 @@
+## [0.3.8](https://github.com/hegemony-sh/hegemony-secret-plugins/compare/v0.3.7...v0.3.8) (2026-12-03)
+
+### Bug Fixes
+
+* **vault:** keep secret paths under path_prefix and the KV mount ([878633d](https://github.com/hegemony-sh/hegemony-secret-plugins/commit/878633de526f91968be90fa49507085ceccdfae2))
+
 ## [0.3.7](https://github.com/hegemony-sh/hegemony-secret-plugins/compare/v0.3.6...v0.3.7) (2026-11-29)
 
 ### Bug Fixes
