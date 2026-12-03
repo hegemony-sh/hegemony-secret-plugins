@@ -23,6 +23,7 @@ import time
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
+from urllib.parse import unquote
 
 logger = logging.getLogger(__name__)
 
@@ -38,6 +39,8 @@ DEFAULT_TIMEOUT_SECONDS = 30
 _TRANSIT_KEY_NAME_RE = re.compile(r"[A-Za-z0-9_](?:[A-Za-z0-9_-]{0,126}[A-Za-z0-9_])?")
 #: Size of the data keys wrap_data_key issues (the SDK contract: 256-bit keys).
 _DATA_KEY_BITS = 256
+#: Control characters (C0 and DEL) a Vault path may not contain.
+_CONTROL_CHAR_RE = re.compile(r"[\x00-\x1f\x7f]")
 
 
 def _normalize_timeout(value: Any) -> int:
@@ -109,6 +112,27 @@ def _reject_redirect(response: Any, operation: str) -> Any:
             "token. Point the backend address at the active node."
         )
     return response
+
+
+def _check_path(path: Any, what: str) -> str:
+    """Return ``path`` if it cannot leave the place it is joined to, else raise ValueError.
+
+    hvac percent-encodes each path before it builds the request URL, but it leaves ``.``
+    and ``/`` as they are, and the HTTP client then removes ``.`` and ``..`` segments
+    from the URL. A path such as ``../other`` would therefore leave ``path_prefix``, and
+    ``../../sys/...`` would leave the KV mount for another Vault API. Percent-encoded
+    dots (``%2e%2e``) reach Vault as literal names, so they are harmless there, but they
+    are refused as well: the host refuses them in secret paths, and a path the host
+    would refuse should not mean something else here. Control characters are refused
+    because no secret path needs one.
+    """
+    if not isinstance(path, str):
+        raise ValueError(f"Vault {what} must be a string, got {type(path).__name__}")
+    if _CONTROL_CHAR_RE.search(path):
+        raise ValueError(f"Vault {what} contains a control character: {path!r}")
+    if any(unquote(segment) in (".", "..") for segment in path.split("/")):
+        raise ValueError(f"Vault {what} contains a '.' or '..' segment: {path!r}")
+    return path
 
 
 def _normalize_auth_value(value: Any) -> str | None:
@@ -231,6 +255,12 @@ class VaultSecretsBackend:
             raise ImportError(
                 "hvac library is required for Vault integration. Install with: pip install hvac"
             ) from e
+
+        # The mounts and the prefix become URL path segments, so a ".." in one of them
+        # would point every request somewhere else (see _check_path).
+        _check_path(config.kv_mount, "kv_mount")
+        _check_path(config.transit_mount, "transit_mount")
+        _check_path(config.path_prefix, "path_prefix")
 
         self._config = config
         self._client: Any = None
@@ -464,7 +494,12 @@ class VaultSecretsBackend:
 
         Returns:
             Full path including prefix
+
+        Raises:
+            ValueError: ``path`` has a ``.`` or ``..`` segment or a control character,
+                so it could leave ``path_prefix`` or the KV mount.
         """
+        _check_path(path, "secret path")
         if self._config.path_prefix:
             return f"{self._config.path_prefix.rstrip('/')}/{path.lstrip('/')}"
         return path
@@ -480,13 +515,14 @@ class VaultSecretsBackend:
 
         Raises:
             VaultError: If the read operation fails (other than not found)
+            ValueError: ``path`` could leave ``path_prefix`` or the KV mount
         """
         # Import hvac exceptions at the top of method (outside try block)
         from hvac.exceptions import InvalidPath
 
-        self._ensure_authenticated()
-
         full_path = self._full_path(path)
+
+        self._ensure_authenticated()
 
         try:
             response = _reject_redirect(
@@ -523,10 +559,11 @@ class VaultSecretsBackend:
 
         Raises:
             VaultError: If the write operation fails
+            ValueError: ``path`` could leave ``path_prefix`` or the KV mount
         """
-        self._ensure_authenticated()
-
         full_path = self._full_path(path)
+
+        self._ensure_authenticated()
 
         try:
             _reject_redirect(
@@ -556,12 +593,13 @@ class VaultSecretsBackend:
 
         Raises:
             VaultError: If the delete operation fails
+            ValueError: ``path`` could leave ``path_prefix`` or the KV mount
         """
         from hvac.exceptions import InvalidPath
 
-        self._ensure_authenticated()
-
         full_path = self._full_path(path)
+
+        self._ensure_authenticated()
 
         try:
             _reject_redirect(
@@ -594,12 +632,13 @@ class VaultSecretsBackend:
 
         Raises:
             VaultError: If the list operation fails (other than not found)
+            ValueError: ``path`` could leave ``path_prefix`` or the KV mount
         """
         from hvac.exceptions import InvalidPath
 
-        self._ensure_authenticated()
-
         full_path = self._full_path(path)
+
+        self._ensure_authenticated()
 
         try:
             response = _reject_redirect(
