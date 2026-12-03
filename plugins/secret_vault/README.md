@@ -223,3 +223,11 @@ secret path under `kv_mount`), and the final segment is the `key` looked up in
 the returned field mapping (here `password`). `write(path, data)` follows the
 same path convention when secrets are managed through the Hegemony API rather
 than directly in Vault.
+
+A path stays under `path_prefix` and `kv_mount`: the backend refuses, with a
+`ValueError` and before any request, a path that has a `.` or `..` segment
+(also percent-encoded, such as `%2e%2e`) or a control character. Without that
+check, `../other` would leave the prefix and `../../sys/...` the mount, because
+the HTTP client removes such segments from the request URL. The same rule
+applies to `kv_mount`, `transit_mount` and `path_prefix`, which are checked
+when the backend is built.

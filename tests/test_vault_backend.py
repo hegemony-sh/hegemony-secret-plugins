@@ -8,6 +8,8 @@
 from typing import Any
 from unittest.mock import MagicMock, patch
 
+import pytest
+
 import hegemony_secret_vault as plugin
 from hegemony_secret_vault.vault_client import VaultBackendConfig, VaultSecretsBackend
 
@@ -256,6 +258,80 @@ def test_list_unknown_path_returns_empty():
     backend, mock_client = _backend_with_mock_client()
     mock_client.secrets.kv.v2.list_secrets.side_effect = InvalidPath()
     assert backend.list("nope") == []
+
+
+_ESCAPING_PATHS = [
+    "../other",
+    "orgs/a/../../sys/policy/x",
+    "../../sys/policy/x",
+    "orgs/./a",
+    "orgs/a/..",
+    "orgs/%2e%2e/b",
+    "orgs/%2E./b",
+    "orgs/.%2e",
+    "orgs/a\x00b",
+    "orgs/a\nb",
+    "orgs/a\x7fb",
+]
+
+
+@pytest.mark.parametrize("path", _ESCAPING_PATHS)
+@pytest.mark.parametrize("operation", ["read", "write", "delete", "list"])
+def test_operations_refuse_paths_that_leave_the_prefix(path, operation):
+    # A ".." segment survives hvac's percent-encoding and is then removed from the URL
+    # by the HTTP client, so "../../sys/policy/x" would reach /v1/sys/policy/x.
+    backend, mock_client = _backend_with_mock_client(path_prefix="tenant")
+    args = (path, {"k": "v"}) if operation == "write" else (path,)
+    with pytest.raises(ValueError, match="secret path"):
+        getattr(backend, operation)(*args)
+    assert mock_client.secrets.kv.v2.method_calls == []
+
+
+@pytest.mark.parametrize(
+    "path",
+    ["", "/", "orgs/default/", "a..b/c", ".hidden/x", "x/...", "orgs/%2e%2e%2e", "a//b"],
+)
+def test_operations_accept_paths_that_only_look_like_dots(path):
+    backend, mock_client = _backend_with_mock_client(path_prefix="tenant")
+    mock_client.secrets.kv.v2.list_secrets.return_value = {"data": {"keys": []}}
+    backend.list(path)
+    mock_client.secrets.kv.v2.list_secrets.assert_called_once_with(
+        path=f"tenant/{path.lstrip('/')}", mount_point="hegemony"
+    )
+
+
+def test_list_root_without_prefix_keeps_the_empty_path():
+    backend, mock_client = _backend_with_mock_client()
+    mock_client.secrets.kv.v2.list_secrets.return_value = {"data": {"keys": ["orgs/"]}}
+    assert backend.list() == ["orgs/"]
+    mock_client.secrets.kv.v2.list_secrets.assert_called_once_with(path="", mount_point="hegemony")
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("kv_mount", "../sys"),
+        ("kv_mount", "kv/%2e%2e"),
+        ("path_prefix", "tenant/../other"),
+        ("path_prefix", "tenant\x00"),
+        ("transit_mount", "../sys"),
+    ],
+)
+def test_backend_refuses_mounts_and_prefixes_that_leave_their_place(field, value):
+    config = VaultBackendConfig(address="https://vault:8200", token="tok", **{field: value})
+    with patch("hvac.Client") as mock_client_cls, pytest.raises(ValueError, match=field):
+        VaultSecretsBackend(config)
+    mock_client_cls.assert_not_called()
+
+
+def test_refused_path_is_checked_before_authentication():
+    backend, _ = _backend_with_mock_client()
+    with (
+        patch.object(backend, "_ensure_authenticated") as ensure,
+        pytest.raises(ValueError, match="'.' or '..' segment"),
+    ):
+        backend.read("../x")
+    ensure.assert_not_called()
 
 
 def test_backend_satisfies_listable_protocol():
