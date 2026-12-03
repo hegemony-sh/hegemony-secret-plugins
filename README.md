@@ -10,6 +10,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 [![CI](https://github.com/hegemony-sh/hegemony-secret-plugins/actions/workflows/ci.yml/badge.svg?branch=main&event=push)](https://github.com/hegemony-sh/hegemony-secret-plugins/actions/workflows/ci.yml)
 [![REUSE status](https://api.reuse.software/badge/github.com/hegemony-sh/hegemony-secret-plugins)](https://api.reuse.software/info/github.com/hegemony-sh/hegemony-secret-plugins)
 [![Latest release](https://img.shields.io/github/v/release/hegemony-sh/hegemony-secret-plugins?label=Release)](https://github.com/hegemony-sh/hegemony-secret-plugins/releases)
+[![PyPI](https://img.shields.io/pypi/v/hegemony-secret-sdk?label=PyPI)](https://pypi.org/project/hegemony-secret-sdk/)
 [![FOSSA license scan](https://app.fossa.com/api/projects/git%2Bgithub.com%2Fhegemony-sh%2Fhegemony-secret-plugins.svg?type=shield&issueType=license)](https://app.fossa.com/projects/git%2Bgithub.com%2Fhegemony-sh%2Fhegemony-secret-plugins?ref=badge_shield&issueType=license)
 [![FOSSA security scan](https://app.fossa.com/api/projects/git%2Bgithub.com%2Fhegemony-sh%2Fhegemony-secret-plugins.svg?type=shield&issueType=security)](https://app.fossa.com/projects/git%2Bgithub.com%2Fhegemony-sh%2Fhegemony-secret-plugins?ref=badge_shield&issueType=security)
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/hegemony-sh/hegemony-secret-plugins/badge)](https://scorecard.dev/viewer/?uri=github.com/hegemony-sh/hegemony-secret-plugins)
