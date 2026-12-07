@@ -34,7 +34,9 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  PYTHON_VERSION: "3.12"
+  PYTHON_VERSION: "3.14"
+  # uv reads UV_PYTHON; keep it equal to PYTHON_VERSION, as ci.yml does.
+  UV_PYTHON: "3.14"
 
 jobs:
   vault-openbao:

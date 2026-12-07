@@ -13,7 +13,9 @@ this script, so a run on a laptop is the run CI does.
     uv run python scripts/run_integration.py vault --image hashicorp/vault:1.21
     uv run python scripts/run_integration.py openbao --image openbao/openbao:2.7
 
-Extra arguments after ``--`` go to pytest.
+Extra arguments after ``--`` go to pytest::
+
+    uv run python scripts/run_integration.py vault --image hashicorp/vault:1.21 -- -k discovery
 """
 
 from __future__ import annotations
@@ -119,7 +121,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--startup-timeout", type=float, default=60.0, help="seconds to wait for the server"
     )
-    parser.add_argument("pytest_args", nargs="*", help="extra pytest arguments (after --)")
+    # Split off what follows "--" by hand: with a "*" positional, argparse before
+    # Python 3.13 rejects "--image X -- -k name" as unrecognized arguments.
+    argv = sys.argv[1:] if argv is None else argv
+    pytest_args: list[str] = []
+    if "--" in argv:
+        split = argv.index("--")
+        argv, pytest_args = argv[:split], argv[split + 1 :]
     args = parser.parse_args(argv)
 
     backend = BACKENDS[args.backend]
@@ -165,7 +173,7 @@ def main(argv: list[str] | None = None) -> int:
                 backend.test_path,
                 "-v",
                 "--tb=short",
-                *args.pytest_args,
+                *pytest_args,
             ],
             cwd=ROOT,
             env=test_env,

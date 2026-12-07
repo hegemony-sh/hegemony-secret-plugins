@@ -126,9 +126,11 @@ class TestVaultContract(SecretBackendContract):
         )
 
     @pytest.fixture
-    def area(self) -> str:
-        # The backend's own path prefix already keeps each test apart.
-        return "area"
+    def area(self, prefix: str) -> str:
+        # The backend's path prefix keeps the KV paths apart, but Transit keys
+        # ignore it: the area names the test's Transit key too, so each run
+        # (the limited AppRole included) has to create its key itself.
+        return f"area-{prefix}"
 
 
 # --- Vault and OpenBao only ---------------------------------------------------------
