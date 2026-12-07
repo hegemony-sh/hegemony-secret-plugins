@@ -105,8 +105,10 @@ shows. uv builds the SDK wheel from the source archive during the install.
 **If they cannot**, prepare the files on a machine that can, then copy them in.
 
 **1. Build the SDK wheel.** Docker is enough; the machine needs no Python 3.14 of
-its own. `--platform linux/amd64` builds for the images (Linux x86_64) on any
-host:
+its own. `--platform linux/amd64` builds for the images (Linux x86_64). On another
+processor, Docker needs x86_64 emulation: Docker Desktop includes it, and on Linux
+`docker run --privileged --rm tonistiigi/binfmt --install amd64` sets it up.
+Without it the command fails with `exec format error`.
 
 ```bash
 V=0.5.0   # the onepassword-sdk version to install
