@@ -167,3 +167,78 @@ jobs:
           HEGEMONY_IT_OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
           HEGEMONY_IT_OP_VAULT: ${{ vars.OP_TEST_VAULT }}
         run: uv run pytest tests/integration/test_1password_integration.py -v --tb=short
+
+  onepassword-connect:
+    name: 1Password (Connect server)
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: integration-saas
+    concurrency:
+      # Same vault and item prefix as the service-account job: never both at once.
+      group: integration-onepassword
+      cancel-in-progress: false
+    env:
+      COMPOSE_FILE: tests/integration/onepassword-connect.compose.yml
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
+        with:
+          version: "0.13.9"
+
+      - name: Install dependencies
+        run: uv sync --frozen --all-packages
+
+      # Without these the tests skip, and a skipped run would look green.
+      - name: Check the Connect server is configured
+        env:
+          OP_CONNECT_CREDENTIALS: ${{ secrets.OP_CONNECT_CREDENTIALS }}
+          OP_CONNECT_TOKEN: ${{ secrets.OP_CONNECT_TOKEN }}
+          OP_TEST_VAULT: ${{ vars.OP_TEST_VAULT }}
+        run: |
+          if [ -z "$OP_CONNECT_CREDENTIALS" ] || [ -z "$OP_CONNECT_TOKEN" ] || [ -z "$OP_TEST_VAULT" ]; then
+            echo "::error::Set the OP_CONNECT_CREDENTIALS and OP_CONNECT_TOKEN secrets and the OP_TEST_VAULT variable in the integration-saas environment"
+            exit 1
+          fi
+
+      - name: Start the Connect server
+        env:
+          OP_CONNECT_CREDENTIALS: ${{ secrets.OP_CONNECT_CREDENTIALS }}
+        run: |
+          # The secret holds 1password-credentials.json as is, or already in Base64.
+          case "$OP_CONNECT_CREDENTIALS" in
+            "{"*) OP_SESSION=$(printf '%s' "$OP_CONNECT_CREDENTIALS" | base64 -w0) ;;
+            *) OP_SESSION=$OP_CONNECT_CREDENTIALS ;;
+          esac
+          export OP_SESSION
+          docker compose up --detach --quiet-pull
+
+      - name: Run integration tests
+        env:
+          HEGEMONY_IT_OP_CONNECT_HOST: http://127.0.0.1:18080
+          HEGEMONY_IT_OP_CONNECT_TOKEN: ${{ secrets.OP_CONNECT_TOKEN }}
+          HEGEMONY_IT_OP_VAULT: ${{ vars.OP_TEST_VAULT }}
+        run: uv run pytest tests/integration/test_1password_connect_integration.py -v --tb=short
+
+      - name: Show the Connect server log
+        if: failure()
+        env:
+          OP_SESSION: unused
+        run: docker compose logs --tail 80
+
+      - name: Stop the Connect server
+        if: always()
+        env:
+          OP_SESSION: unused
+        run: docker compose down --volumes

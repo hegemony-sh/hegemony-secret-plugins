@@ -72,6 +72,16 @@ tasks:
     cmds:
       - uv run pytest tests/integration/test_1password_integration.py -v --tb=short
 
+  test:integration:onepassword-connect:
+    desc: "Run the 1Password Connect plugin against a local Connect server. Needs OP_SESSION (Base64 of 1password-credentials.json), HEGEMONY_IT_OP_CONNECT_TOKEN and HEGEMONY_IT_OP_VAULT"
+    env:
+      COMPOSE_FILE: tests/integration/onepassword-connect.compose.yml
+      HEGEMONY_IT_OP_CONNECT_HOST: http://127.0.0.1:18080
+    cmds:
+      - docker compose up --detach --quiet-pull
+      - defer: docker compose down --volumes
+      - uv run pytest tests/integration/test_1password_connect_integration.py -v --tb=short
+
   test:integration:
     desc: Run every backend's integration tests against its latest image (needs Docker)
     cmds:
