@@ -79,6 +79,17 @@ runs them all). The [Integration workflow](.github/workflows/integration.yml)
 runs every supported server version on each pull request; when you change
 which versions are supported, change its matrix.
 
+1Password cannot run locally, so its integration tests use a real account: a
+vault with only test data and a service account limited to that vault. CI runs
+them nightly from `main`, with the token from the `integration-saas` GitHub
+environment. To run them yourself, use your own test vault, never one with real
+secrets in it:
+
+```bash
+HEGEMONY_IT_OP_SERVICE_ACCOUNT_TOKEN=... HEGEMONY_IT_OP_VAULT=hegemony-ci \
+  uv run pytest tests/integration/test_1password_integration.py -v
+```
+
 ```bash
 git clone https://github.com/hegemony-sh/hegemony-secret-plugins.git
 cd hegemony-secret-plugins

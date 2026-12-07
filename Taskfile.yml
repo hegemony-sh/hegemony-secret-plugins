@@ -67,6 +67,11 @@ tasks:
     cmds:
       - uv run python scripts/run_integration.py openbao {{if .IMAGE}}--image {{.IMAGE}}{{end}}
 
+  test:integration:onepassword:
+    desc: "Run the 1Password plugin against a real test vault. Needs HEGEMONY_IT_OP_SERVICE_ACCOUNT_TOKEN and HEGEMONY_IT_OP_VAULT"
+    cmds:
+      - uv run pytest tests/integration/test_1password_integration.py -v --tb=short
+
   test:integration:
     desc: Run every backend's integration tests against its latest image (needs Docker)
     cmds:
