@@ -141,8 +141,9 @@ def main(argv: list[str] | None = None) -> int:
     print(f"Starting {image} as {container}", flush=True)
     _docker(
         "run",
+        # No --rm: a server that exits at startup must keep its log until the
+        # failure path has printed it; the finally block removes the container.
         "--detach",
-        "--rm",
         "--name",
         container,
         # Loopback only, on a port Docker picks: nothing outside the host reaches

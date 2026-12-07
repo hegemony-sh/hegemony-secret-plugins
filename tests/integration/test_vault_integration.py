@@ -176,12 +176,15 @@ def test_approle_reads_credentials_from_files(
 
 
 def test_policy_limits_the_approle(server: dict[str, str]) -> None:
-    from hegemony_secret_vault.vault_client import VaultError
+    from hegemony_secret_vault.vault_client import VaultAuthError, VaultError
 
-    # Same role, pointed at a mount its policy does not cover.
+    # Same role, pointed at a mount that exists but its policy does not cover:
+    # the write must fail on the policy, not on login or a missing mount.
+    assert "secret/" in _root_client().sys.list_mounted_secrets_engines()["data"]
     backend = _backend(role_id=server["role_id"], secret_id=server["secret_id"], kv_mount="secret")
-    with pytest.raises(VaultError):
+    with pytest.raises(VaultError, match="permission denied") as caught:
         backend.write("not-allowed", {"x": "y"})
+    assert not isinstance(caught.value, VaultAuthError)
 
 
 def test_transit_unwrap_with_another_key_fails(token_backend: Any, prefix: str) -> None:

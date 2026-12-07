@@ -69,7 +69,13 @@ async def _sdk_client() -> Any:
 
 
 async def _vault_id(client: Any) -> str:
-    return next(v.id for v in await client.vaults.list() if v.title == VAULT)
+    vault_id = next((v.id for v in await client.vaults.list() if v.title == VAULT), None)
+    if vault_id is None:
+        raise RuntimeError(
+            f"the service account sees no vault titled {VAULT!r}: check HEGEMONY_IT_OP_VAULT "
+            "and that the service account has access to that vault"
+        )
+    return vault_id
 
 
 async def _delete_test_items(name_prefix: str) -> None:
