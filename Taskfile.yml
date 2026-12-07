@@ -74,12 +74,16 @@ tasks:
 
   test:integration:onepassword-connect:
     desc: "Run the 1Password Connect plugin against a local Connect server. Needs OP_SESSION (Base64 of 1password-credentials.json), HEGEMONY_IT_OP_CONNECT_TOKEN and HEGEMONY_IT_OP_VAULT"
+    vars:
+      OP_CONNECT_PORT: '{{.OP_CONNECT_PORT | default "18080"}}'
     env:
       COMPOSE_FILE: tests/integration/onepassword-connect.compose.yml
-      HEGEMONY_IT_OP_CONNECT_HOST: http://127.0.0.1:18080
+      OP_CONNECT_PORT: "{{.OP_CONNECT_PORT}}"
+      HEGEMONY_IT_OP_CONNECT_HOST: "http://127.0.0.1:{{.OP_CONNECT_PORT}}"
     cmds:
-      - docker compose up --detach --quiet-pull
+      # Before "up": a start that fails half-way still leaves containers to remove.
       - defer: docker compose down --volumes
+      - docker compose up --detach --quiet-pull
       - uv run pytest tests/integration/test_1password_connect_integration.py -v --tb=short
 
   test:integration:
