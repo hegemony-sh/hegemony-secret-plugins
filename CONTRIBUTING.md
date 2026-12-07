@@ -148,6 +148,19 @@ HEGEMONY_IT_OP_SERVICE_ACCOUNT_TOKEN=... HEGEMONY_IT_OP_VAULT=hegemony-ci \
   uv run pytest tests/integration/test_1password_integration.py -v
 ```
 
+The 1Password Connect tests start a Connect server in Docker
+([`tests/integration/onepassword-connect.compose.yml`](tests/integration/onepassword-connect.compose.yml)),
+which syncs the same account. They need a Secrets Automation Connect server
+with access to the test vault: its `1password-credentials.json` and a Connect
+token for that vault. CI keeps them in the `integration-saas` environment as
+the `OP_CONNECT_CREDENTIALS` and `OP_CONNECT_TOKEN` secrets. To run them
+yourself:
+
+```bash
+OP_SESSION=$(base64 -w0 1password-credentials.json) HEGEMONY_IT_OP_CONNECT_TOKEN=... \
+  HEGEMONY_IT_OP_VAULT=hegemony-ci task test:integration:onepassword-connect
+```
+
 ## Commits and pull requests
 
 Use [Conventional Commits](https://www.conventionalcommits.org/) for every
