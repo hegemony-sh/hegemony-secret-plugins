@@ -59,7 +59,7 @@ Licensing questions: [contact@hegemony.sh](mailto:contact@hegemony.sh).
 
 ## Development setup
 
-You need Python 3.11 or newer (CI runs 3.12) and [uv](https://docs.astral.sh/uv/);
+You need Python 3.11 or newer (CI runs 3.14, the version the Hegemony images run) and [uv](https://docs.astral.sh/uv/);
 [Task](https://taskfile.dev/) is optional. You do not need a checkout of the
 Hegemony platform, and no Vault, OpenBao or 1Password server: the tests mock
 the clients.
@@ -255,6 +255,21 @@ checks semantic properties. Targets use only synthetic data and perform no
 network requests, secret lookups or notification delivery.
 
 ```bash
+uv sync --frozen --all-packages --group fuzz
+uv run --frozen --group fuzz python fuzz/run_campaign.py --seconds 60
+```
+
+On Python 3.14 the `fuzz` group installs Atheris 3.1.0, which publishes wheels
+for Linux x86-64 only and no source archive. Below 3.14 it installs Atheris
+3.0.0, which builds from source where no wheel fits (that needs Clang with
+libFuzzer).
+
+On macOS, or on Linux on another processor, fuzz with Python 3.13 instead, with
+Clang and libFuzzer installed (Apple's Clang does not include libFuzzer).
+Atheris does not support Windows.
+
+```bash
+export UV_PYTHON=3.13
 uv sync --frozen --all-packages --group fuzz
 uv run --frozen --group fuzz python fuzz/run_campaign.py --seconds 60
 ```
