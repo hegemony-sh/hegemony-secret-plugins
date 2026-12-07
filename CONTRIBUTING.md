@@ -61,8 +61,23 @@ Licensing questions: [contact@hegemony.sh](mailto:contact@hegemony.sh).
 
 You need Python 3.11 or newer (CI runs 3.12) and [uv](https://docs.astral.sh/uv/);
 [Task](https://taskfile.dev/) is optional. You do not need a checkout of the
-Hegemony platform, and no Vault, OpenBao or 1Password server: the tests mock
-the clients.
+Hegemony platform, and no Vault, OpenBao or 1Password server: the unit tests
+mock the clients.
+
+The integration tests in `tests/integration/` run a plugin against a real
+server. A plain `uv run pytest` skips them. To run them, you need Docker:
+`scripts/run_integration.py` starts a throwaway dev server on a loopback port,
+runs the tests against it and removes it again.
+
+```bash
+uv run python scripts/run_integration.py vault --image hashicorp/vault:1.21
+uv run python scripts/run_integration.py openbao --image openbao/openbao:2.7
+```
+
+Without `--image`, each backend's `latest` image is used (`task test:integration`
+runs them all). The [Integration workflow](.github/workflows/integration.yml)
+runs every supported server version on each pull request; when you change
+which versions are supported, change its matrix.
 
 ```bash
 git clone https://github.com/hegemony-sh/hegemony-secret-plugins.git
