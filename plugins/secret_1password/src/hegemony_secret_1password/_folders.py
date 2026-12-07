@@ -33,8 +33,8 @@ def folder_children(titles: Iterable[str], folder: str) -> list[str]:
     A title with more segments below ``folder`` contributes its next segment as a
     container entry, with a trailing ``"/"``; a title directly in ``folder`` is a
     leaf. Each entry is listed once, in the order the titles first produce it. A
-    title with an empty segment (``a//b``) cannot be reached segment by segment,
-    so it is left out.
+    title with an empty segment anywhere (``a//b``, ``a/``) cannot be reached
+    segment by segment, so it adds nothing, not even its first folder.
     """
     prefix = f"{folder}/" if folder else ""
     children: list[str] = []
@@ -42,10 +42,10 @@ def folder_children(titles: Iterable[str], folder: str) -> list[str]:
     for title in titles:
         if not title.startswith(prefix):
             continue
-        head, separator, _ = title[len(prefix) :].partition("/")
-        if not head:
+        segments = title[len(prefix) :].split("/")
+        if "" in segments:
             continue
-        entry = f"{head}/" if separator else head
+        entry = f"{segments[0]}/" if len(segments) > 1 else segments[0]
         if entry not in seen:
             seen.add(entry)
             children.append(entry)

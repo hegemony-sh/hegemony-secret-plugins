@@ -515,9 +515,11 @@ def test_service_account_list_reads_slashes_in_titles_as_folders(path: str, expe
 def test_folder_listing_skips_titles_with_empty_segments():
     from hegemony_secret_1password._folders import folder_children
 
-    titles = ["a//b", "a/c", "/lead", "x"]
-    assert folder_children(titles, "") == ["a/", "x"]
-    assert folder_children(titles, "a") == ["c"]
+    # No phantom folder: "a//b" alone must not make "a/" appear.
+    assert folder_children(["a//b", "trailing/", "/lead", "x"], "") == ["x"]
+    assert folder_children(["a//b", "a/c"], "") == ["a/"]
+    assert folder_children(["a//b", "a/c"], "a") == ["c"]
+    assert folder_children(["a/b//c"], "a") == []
 
 
 def test_backends_satisfy_listable_protocol():
