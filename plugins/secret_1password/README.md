@@ -87,6 +87,77 @@ where the package is a workspace member:
 uv sync --all-packages
 ```
 
+### Python 3.14: install the 1Password SDK wheel retagged
+
+The Hegemony images run CPython 3.14. `onepassword-sdk`, which the
+`onepassword_service_account` backend needs, publishes one wheel per CPython
+version (0.5.0: 3.9 to 3.13) and none yet for 3.14. So installing this plugin
+into the images finds no `onepassword-sdk` wheel that fits, and the images have
+no compiler to build one.
+
+Retagging one of its wheels for CPython 3.14 works. Each holds the same native
+library, `libop_uniffi_core.so`, which the SDK loads with `ctypes`, and which
+does not depend on the Python version. Only the tags change: the files inside
+are 1Password's own bytes. Checked for 0.4.0 (the version this repository's
+`uv.lock` pins) and 0.5.0 (the latest); this plugin accepts
+`onepassword-sdk>=0.4,<1`.
+
+**1. Retag the SDK wheel.** Run these on any Linux host with Python 3 and
+internet access. The target is the images (CPython on Linux x86_64), not this
+host:
+
+```bash
+python3 -m venv op-venv && . op-venv/bin/activate
+pip install wheel
+V=0.5.0   # the onepassword-sdk version to install
+mkdir -m 0700 op-wheels && cd op-wheels
+pip download --no-deps --only-binary=:all: --implementation cp \
+  --python-version 3.13 --platform manylinux_2_32_x86_64 "onepassword-sdk==$V"
+whl=$(echo onepassword_sdk-"$V"-cp313-*.whl)
+# Check the download against the SHA-256 PyPI publishes for it; retag only if it matches.
+curl -fsS "https://pypi.org/pypi/onepassword-sdk/$V/json" | python3 -c '
+import json, sys
+name = sys.argv[1]
+print(next(u["digests"]["sha256"] for u in json.load(sys.stdin)["urls"] if u["filename"] == name) + "  " + name)
+' "$whl" | sha256sum -c - &&
+  wheel tags --remove --python-tag cp314 --abi-tag none "$whl"
+ls   # onepassword_sdk-0.5.0-cp314-none-manylinux_2_32_x86_64.whl
+```
+
+**2. Install the plugin with the retagged wheel at hand**, in both the api and
+the worker, as in [Install From A Release](https://github.com/hegemony-sh/hegemony-secret-plugins/blob/main/README.md#install-from-a-release),
+adding `--find-links` so the installer uses the retagged SDK:
+
+```bash
+VERSION=X.Y.Z   # the hegemony-secret-1password release
+for CONTAINER in <api container> <worker container>; do
+  docker cp onepassword_sdk-*-cp314-none-*.whl "${CONTAINER}:/tmp/" &&
+    docker exec -u root "${CONTAINER}" uv pip install --python /opt/venv/bin/python \
+      --find-links /tmp "hegemony-secret-1password==${VERSION}" &&
+    docker restart "${CONTAINER}"
+done
+```
+
+For a host without internet access, download the plugin and its other
+dependencies into the same directory first, for the images' Python (pip needs
+each glibc level of their platform named), then install from that directory
+alone with `--no-index --find-links <dir>`:
+
+```bash
+pip download --only-binary=:all: --implementation cp --python-version 3.14 \
+  $(for g in $(seq 41 -1 17); do printf ' --platform manylinux_2_%s_x86_64' "$g"; done) \
+  --find-links . -d . "hegemony-secret-1password==${VERSION}"
+```
+
+**3. Test** a `onepassword_service_account` backend (see [Configure](#configure)):
+a secret it resolves shows the SDK loads and authenticates.
+
+Remove this section once the `onepassword-sdk` version this repository's
+`uv.lock` pins has a wheel for CPython 3.14 on Linux x86_64. A newer release
+with one is not enough, and neither is a 3.14 wheel for another platform: the
+Hegemony release gate checks the locked version for the images' platform, and
+fails until its exception for this package is removed.
+
 ## Configure
 
 Create a secret backend using whichever type matches your 1Password
