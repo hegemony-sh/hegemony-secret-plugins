@@ -76,6 +76,14 @@ tasks:
     desc: "Run the 1Password Connect plugin against a local Connect server. Needs OP_SESSION (Base64 of 1password-credentials.json), HEGEMONY_IT_OP_CONNECT_TOKEN and HEGEMONY_IT_OP_VAULT"
     vars:
       OP_CONNECT_PORT: '{{.OP_CONNECT_PORT | default "18080"}}'
+    # Without these pytest skips every test, and the task would look green.
+    preconditions:
+      - sh: test -n "$OP_SESSION"
+        msg: Set OP_SESSION to the Base64 of 1password-credentials.json
+      - sh: test -n "$HEGEMONY_IT_OP_CONNECT_TOKEN"
+        msg: Set HEGEMONY_IT_OP_CONNECT_TOKEN to a Connect token for the test vault
+      - sh: test -n "$HEGEMONY_IT_OP_VAULT"
+        msg: Set HEGEMONY_IT_OP_VAULT to the test vault's title
     env:
       COMPOSE_FILE: tests/integration/onepassword-connect.compose.yml
       OP_CONNECT_PORT: "{{.OP_CONNECT_PORT}}"

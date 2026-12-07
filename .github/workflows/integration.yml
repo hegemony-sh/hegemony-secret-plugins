@@ -217,7 +217,8 @@ jobs:
           OP_CONNECT_CREDENTIALS: ${{ secrets.OP_CONNECT_CREDENTIALS }}
         run: |
           # The secret holds 1password-credentials.json as is, or already in Base64.
-          case "$OP_CONNECT_CREDENTIALS" in
+          # Leading whitespace (a pasted newline) still counts as raw JSON.
+          case "${OP_CONNECT_CREDENTIALS#"${OP_CONNECT_CREDENTIALS%%[![:space:]]*}"}" in
             "{"*) OP_SESSION=$(printf '%s' "$OP_CONNECT_CREDENTIALS" | base64 -w0) ;;
             *) OP_SESSION=$OP_CONNECT_CREDENTIALS ;;
           esac
