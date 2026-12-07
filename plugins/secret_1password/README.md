@@ -129,15 +129,21 @@ pip download --only-binary=:all: --implementation cp --python-version 3.14 \
   --platform linux_x86_64 --find-links . -d . "hegemony-secret-1password==${VERSION}"
 ```
 
-**3. Install from that directory alone**, in both the api and the worker:
+**3. Install from that directory alone**, in both the api and the worker. Run it
+in the same shell as steps 1 and 2: naming `onepassword-sdk==$V` makes uv replace
+an older SDK a container may already have.
 
 ```bash
+unset failed
 for CONTAINER in <api container> <worker container>; do
   docker cp . "${CONTAINER}:/tmp/op-wheels" &&
     docker exec -u root "${CONTAINER}" uv pip install --python /opt/venv/bin/python \
-      --offline --no-index --find-links /tmp/op-wheels "hegemony-secret-1password==${VERSION}" &&
-    docker restart "${CONTAINER}"
+      --offline --no-index --find-links /tmp/op-wheels \
+      "onepassword-sdk==${V}" "hegemony-secret-1password==${VERSION}"
+  [ $? -eq 0 ] || { echo "Install failed in ${CONTAINER}; not restarting it." >&2; failed=1; break; }
+  docker restart "${CONTAINER}"
 done
+[ -z "${failed}" ]   # non-zero exit status if an install failed
 ```
 
 **4. Test** a `onepassword_service_account` backend (see [Configure](#configure)):
