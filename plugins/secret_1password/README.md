@@ -111,9 +111,12 @@ python3 -m venv op-venv && . op-venv/bin/activate
 pip install wheel
 V=0.5.0   # the onepassword-sdk version to install
 mkdir -m 0700 op-wheels && cd op-wheels
-# The subshell stops at the first failure, and a wheel that fails the check is deleted.
+# The subshell stops at the first failure (keep nothing after its closing parenthesis on
+# that line, or set -e stops working). On any exit it deletes the original download, so
+# a wheel that was not checked is never kept; a successful retag has already replaced it.
 (
   set -euo pipefail
+  trap 'rm -f -- onepassword_sdk-*-cp313-*.whl' EXIT
   pip download --no-deps --only-binary=:all: --implementation cp \
     --python-version 3.13 --platform manylinux_2_32_x86_64 "onepassword-sdk==$V"
   whl=$(echo onepassword_sdk-"$V"-cp313-*.whl)
@@ -122,9 +125,10 @@ mkdir -m 0700 op-wheels && cd op-wheels
 import json, sys
 print(next(u["digests"]["sha256"] for u in json.load(sys.stdin)["urls"] if u["filename"] == sys.argv[1]))
 ' "$whl")
-  if ! echo "$sum  $whl" | sha256sum -c -; then rm -f -- "$whl"; exit 1; fi
+  echo "$sum  $whl" | sha256sum -c -
   wheel tags --remove --python-tag cp314 --abi-tag none "$whl"
-) && ls   # onepassword_sdk-0.5.0-cp314-none-manylinux_2_32_x86_64.whl
+  ls   # onepassword_sdk-0.5.0-cp314-none-manylinux_2_32_x86_64.whl
+)
 ```
 
 **2. Install the plugin with the retagged wheel at hand**, in both the api and
