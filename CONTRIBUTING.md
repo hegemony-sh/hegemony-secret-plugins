@@ -264,6 +264,15 @@ for Linux x86-64 only and no source archive. Below 3.14 it installs Atheris
 3.0.0, which builds from source where no wheel fits (that needs Clang with
 libFuzzer).
 
+On any other platform, fuzz with Python 3.13 instead, with Clang and libFuzzer
+installed (Apple's Clang does not include libFuzzer):
+
+```bash
+export UV_PYTHON=3.13
+uv sync --frozen --all-packages --group fuzz
+uv run --frozen --group fuzz python fuzz/run_campaign.py --seconds 60
+```
+
 `--seconds 0` replays all corpus inputs, reports each failing filename and
 fails after completing replay. CI replays the deterministic seed corpus on
 every change. A PR that changes `fuzz/`, `.clusterfuzzlite/`, `.dockerignore` or the workflow
