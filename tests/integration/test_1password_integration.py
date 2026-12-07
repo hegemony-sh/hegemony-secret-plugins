@@ -16,8 +16,9 @@ vault alone. Without the variables below the module is skipped, so a plain
 
 Every item a test creates is named ``hegemony-it-<run id>-...`` and removed
 afterwards. A run that died half-way leaves items behind; the next run deletes
-any ``hegemony-it-`` item it finds. A run makes about 60 API requests, well
-inside the smallest plan's daily limit.
+any ``hegemony-it-`` item it finds. A run makes roughly 300 to 400 API
+requests: within the Personal plan's daily limit (about 1,000), with room for a
+second run by hand, but not for many.
 """
 
 from __future__ import annotations
@@ -29,6 +30,8 @@ from collections.abc import Iterator
 from typing import Any
 
 import pytest
+
+from tests.integration.contract import SecretBackendContract
 
 TOKEN = os.environ.get("HEGEMONY_IT_OP_SERVICE_ACCOUNT_TOKEN", "")
 VAULT = os.environ.get("HEGEMONY_IT_OP_VAULT", "")
@@ -91,47 +94,33 @@ def backend(run_prefix: str) -> Any:
     return _backend()
 
 
-def test_connectivity_check_passes(backend: Any) -> None:
-    backend.test()
+class TestOnePasswordContract(SecretBackendContract):
+    """Every UI flow, on items in the test vault.
+
+    1Password has no key-wrapping service, so Terraform state falls back to the
+    platform's own key.
+    """
+
+    supports_data_key_wrapping = False
+
+    @pytest.fixture
+    def area(self, run_prefix: str) -> str:
+        # Items titled "<run prefix><id>/...": a folder of their own in the vault.
+        return f"{VAULT}/{run_prefix}{uuid.uuid4().hex[:6]}"
+
+
+# --- 1Password only -----------------------------------------------------------------
 
 
 def test_lists_the_test_vault(backend: Any) -> None:
     assert f"{VAULT}/" in backend.list()
 
 
-def test_write_read_list_delete_roundtrip(backend: Any, run_prefix: str) -> None:
-    item = f"{run_prefix}roundtrip"
-    path = f"{VAULT}/{item}"
-
-    backend.write(path, {"username": "admin", "password": "hunter2"})
-    assert backend.read(path) == {"username": "admin", "password": "hunter2"}
-    assert item in backend.list(VAULT)
-
-    # Replace, not merge: the host deletes a key by writing the reduced mapping.
-    backend.write(path, {"password": "rotated"})
-    assert backend.read(path) == {"password": "rotated"}
-
-    backend.delete(path)
-    assert backend.read(path) is None
-    assert item not in backend.list(VAULT)
-    backend.delete(path)  # deleting again is not an error
-
-
-def test_org_paths_become_item_titles(backend: Any, run_prefix: str) -> None:
-    # orgs/<slug>/secrets/<folder> splits on the first "/": the rest is the title.
-    item = f"{run_prefix}orgs/acme/secrets/db"
-    path = f"{VAULT}/{item}"
-
-    backend.write(path, {"password": "hunter2"})
-    assert backend.read(path) == {"password": "hunter2"}
-    assert item in backend.list(VAULT)
-    backend.delete(path)
-
-
-def test_missing_item_and_vault_read_none(backend: Any, run_prefix: str) -> None:
-    assert backend.read(f"{VAULT}/{run_prefix}does-not-exist") is None
-    assert backend.read(f"no-such-vault-{uuid.uuid4().hex[:8]}/item") is None
-    assert backend.list(f"no-such-vault-{uuid.uuid4().hex[:8]}") == []
+def test_missing_vault_reads_none_and_lists_empty(backend: Any) -> None:
+    vault = f"no-such-vault-{uuid.uuid4().hex[:8]}"
+    assert backend.read(f"{vault}/item") is None
+    assert backend.list(vault) == []
+    backend.delete(f"{vault}/item")
 
 
 def test_write_to_a_missing_vault_is_refused(backend: Any, run_prefix: str) -> None:

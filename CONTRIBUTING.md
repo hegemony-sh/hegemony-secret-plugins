@@ -74,6 +74,17 @@ uv run python scripts/run_integration.py vault --image hashicorp/vault:1.21
 uv run python scripts/run_integration.py openbao --image openbao/openbao:2.7
 ```
 
+Every backend runs the same shared suite,
+[`tests/integration/contract.py`](tests/integration/contract.py). It replays
+what the Hegemony UI does with a secret, with the same calls in the same order
+as the platform API: create, reveal, update and rotate, add and remove keys,
+delete, claim, discovery and the connection check, with multi-line, non-ASCII
+and long values. A backend that cannot do something (Terraform state key
+wrapping needs Vault Transit) declares that, so losing a capability fails the
+suite instead of skipping it. A new backend plugin subclasses
+`SecretBackendContract` in its own integration module and adds tests only for
+what is unique to it.
+
 Without `--image`, each backend's `latest` image is used (`task test:integration`
 runs them all). The [Integration workflow](.github/workflows/integration.yml)
 runs every supported server version on each pull request; when you change

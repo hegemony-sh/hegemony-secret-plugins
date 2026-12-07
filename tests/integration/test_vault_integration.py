@@ -26,6 +26,8 @@ from typing import Any
 
 import pytest
 
+from tests.integration.contract import SecretBackendContract
+
 ADDRESS = os.environ.get("HEGEMONY_IT_VAULT_ADDR", "")
 ROOT_TOKEN = os.environ.get("HEGEMONY_IT_VAULT_TOKEN", "")
 FLAVOR = os.environ.get("HEGEMONY_IT_VAULT_FLAVOR", "vault")
@@ -106,37 +108,30 @@ def token_backend(server: dict[str, str], prefix: str) -> Any:
     return _backend(token=ROOT_TOKEN, path_prefix=prefix)
 
 
-@pytest.fixture
-def approle_backend(server: dict[str, str], prefix: str) -> Any:
-    return _backend(role_id=server["role_id"], secret_id=server["secret_id"], path_prefix=prefix)
+class TestVaultContract(SecretBackendContract):
+    """Every UI flow, once with a root token and once with the limited AppRole.
+
+    The AppRole's policy cannot read the KV mount's config, so its connection
+    check also covers the backend's LIST fallback.
+    """
+
+    supports_data_key_wrapping = True
+
+    @pytest.fixture(params=["token", "approle"])
+    def backend(self, request: pytest.FixtureRequest, server: dict[str, str], prefix: str) -> Any:
+        if request.param == "token":
+            return _backend(token=ROOT_TOKEN, path_prefix=prefix)
+        return _backend(
+            role_id=server["role_id"], secret_id=server["secret_id"], path_prefix=prefix
+        )
+
+    @pytest.fixture
+    def area(self) -> str:
+        # The backend's own path prefix already keeps each test apart.
+        return "area"
 
 
-@pytest.mark.parametrize("backend_name", ["token_backend", "approle_backend"])
-def test_write_read_list_delete_roundtrip(
-    backend_name: str, request: pytest.FixtureRequest
-) -> None:
-    backend = request.getfixturevalue(backend_name)
-
-    backend.write("devices/r1", {"username": "admin", "password": "hunter2"})
-    backend.write("devices/r2", {"password": "hunter3"})
-    backend.write("global", {"community": "public"})
-
-    assert backend.read("devices/r1") == {"username": "admin", "password": "hunter2"}
-    assert sorted(backend.list()) == ["devices/", "global"]
-    assert sorted(backend.list("devices")) == ["r1", "r2"]
-
-    backend.write("devices/r1", {"password": "rotated"})
-    assert backend.read("devices/r1") == {"password": "rotated"}
-
-    backend.delete("devices/r1")
-    assert backend.read("devices/r1") is None
-    assert backend.list("devices") == ["r2"]
-
-
-def test_missing_secret_reads_none_and_deletes_quietly(token_backend: Any) -> None:
-    assert token_backend.read("does/not/exist") is None
-    assert token_backend.list("does/not") == []
-    token_backend.delete("does/not/exist")
+# --- Vault and OpenBao only ---------------------------------------------------------
 
 
 def test_path_prefix_keeps_secrets_under_it(server: dict[str, str], prefix: str) -> None:
@@ -146,13 +141,6 @@ def test_path_prefix_keeps_secrets_under_it(server: dict[str, str], prefix: str)
     assert unprefixed.list() == ["team-a/"]
     assert unprefixed.read("team-a/db") == {"password": "hunter2"}
     assert unprefixed.read("db") is None
-
-
-@pytest.mark.parametrize("backend_name", ["token_backend", "approle_backend"])
-def test_connectivity_check_passes(backend_name: str, request: pytest.FixtureRequest) -> None:
-    # The AppRole policy cannot read the mount config, so this also covers the
-    # LIST fallback on a mount where the prefix holds nothing yet.
-    request.getfixturevalue(backend_name).test()
 
 
 def test_connectivity_check_rejects_a_bad_token(server: dict[str, str]) -> None:
@@ -192,23 +180,6 @@ def test_policy_limits_the_approle(server: dict[str, str]) -> None:
     backend = _backend(role_id=server["role_id"], secret_id=server["secret_id"], kv_mount="secret")
     with pytest.raises(VaultError):
         backend.write("not-allowed", {"x": "y"})
-
-
-@pytest.mark.parametrize("backend_name", ["token_backend", "approle_backend"])
-def test_transit_wraps_and_unwraps_a_data_key(
-    backend_name: str, request: pytest.FixtureRequest, prefix: str
-) -> None:
-    backend = request.getfixturevalue(backend_name)
-    key_name = f"{prefix}-state"
-
-    # The first call creates the missing Transit key, the second reuses it.
-    plaintext, wrapped = backend.wrap_data_key(key_name)
-    plaintext2, wrapped2 = backend.wrap_data_key(key_name)
-
-    assert len(plaintext) == 32
-    assert plaintext != plaintext2
-    assert backend.unwrap_data_key(key_name, wrapped) == plaintext
-    assert backend.unwrap_data_key(key_name, wrapped2) == plaintext2
 
 
 def test_transit_unwrap_with_another_key_fails(token_backend: Any, prefix: str) -> None:
