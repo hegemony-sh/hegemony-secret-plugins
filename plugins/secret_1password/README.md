@@ -141,7 +141,7 @@ for CONTAINER in <api container> <worker container>; do
       --offline --no-index --find-links /tmp/op-wheels \
       "onepassword-sdk==${V}" "hegemony-secret-1password==${VERSION}"
   [ $? -eq 0 ] || { echo "Install failed in ${CONTAINER}; not restarting it." >&2; failed=1; break; }
-  docker restart "${CONTAINER}"
+  docker restart "${CONTAINER}" || { echo "Restart failed in ${CONTAINER}." >&2; failed=1; break; }
 done
 [ -z "${failed}" ]   # non-zero exit status if an install failed
 ```
