@@ -1,3 +1,13 @@
+## [0.4.0](https://github.com/hegemony-sh/hegemony-secret-plugins/compare/v0.3.8...v0.4.0) (2026-12-07)
+
+### Features
+
+* **1password:** browse folders inside item titles ([899dbaa](https://github.com/hegemony-sh/hegemony-secret-plugins/commit/899dbaa7f6e1608e4a5644be541783b3e66978b1))
+
+### Bug Fixes
+
+* **1password:** list no phantom folder for a title with an empty segment ([83d499f](https://github.com/hegemony-sh/hegemony-secret-plugins/commit/83d499f790ae80cb7d570653341a49d5db7df6b8))
+
 ## [0.3.8](https://github.com/hegemony-sh/hegemony-secret-plugins/compare/v0.3.7...v0.3.8) (2026-12-03)
 
 ### Bug Fixes
