@@ -32,9 +32,13 @@ and enforces that confinement host-side, before any backend call. Under the
 split-on-first-`/` rule above such a path maps to the 1Password vault named
 `orgs` with the item title `"<slug>/secrets/<folder>"`: reads and writes work
 and stay distinct per organization (the slug is part of the item title), but
-every organization's items land in that single `orgs` vault, and `list` does
-not browse below one path segment, so backend folder discovery is unavailable
-for org namespaces.
+every organization's items land in that single `orgs` vault.
+
+`list` reads each `/` in an item title as a folder separator, so a vault
+browses like a Vault KV mount: `list("orgs")` returns `acme/`, `list("orgs/acme")`
+returns `secrets/`, and `list("orgs/acme/secrets")` returns the item names.
+Backend folder discovery therefore works for org namespaces too. A title with
+an empty segment (`a//b`) cannot be reached this way and is left out.
 
 A plain `<vault>/<item>` path is outside `orgs/`. Hegemony gives such paths to
 the default organization only, so every other organization has to use the

@@ -463,6 +463,63 @@ def test_service_account_list_unknown_vault_returns_empty():
     assert backend.list("Nope") == []
 
 
+_NESTED_TITLES = ["acme/secrets/db", "acme/secrets/snmp", "acme/notes", "globex/secrets/db", "top"]
+
+
+@pytest.mark.parametrize(
+    ("path", "expected"),
+    [
+        ("Engineering", ["acme/", "globex/", "top"]),
+        ("Engineering/", ["acme/", "globex/", "top"]),
+        ("Engineering/acme", ["secrets/", "notes"]),
+        ("Engineering/acme/secrets", ["db", "snmp"]),
+        ("/Engineering/acme/secrets/", ["db", "snmp"]),
+        ("Engineering/acme/secrets/db", []),
+        ("Engineering/nobody", []),
+        # A title prefix that is not a whole segment is not a folder.
+        ("Engineering/acm", []),
+    ],
+)
+def test_connect_list_reads_slashes_in_titles_as_folders(path: str, expected: list[str]):
+    backend, mock_client = _connect_backend_with_mock_client()
+    mock_client.get_vaults.return_value = [_fake_connect_vault("vault-1", "Engineering")]
+    items = []
+    for title in _NESTED_TITLES:
+        item = MagicMock()
+        item.title = title
+        items.append(item)
+    mock_client.get_items.return_value = items
+
+    assert backend.list(path) == expected
+
+
+@pytest.mark.parametrize(
+    ("path", "expected"),
+    [
+        ("Engineering", ["acme/", "globex/", "top"]),
+        ("Engineering/acme", ["secrets/", "notes"]),
+        ("Engineering/acme/secrets", ["db", "snmp"]),
+        ("Engineering/nobody", []),
+        ("Nope/acme", []),
+    ],
+)
+def test_service_account_list_reads_slashes_in_titles_as_folders(path: str, expected: list[str]):
+    backend, mock_client = _service_account_backend_with_mock_client()
+    mock_client.items.list = AsyncMock(
+        return_value=[_fake_item_overview(f"item-{i}", t) for i, t in enumerate(_NESTED_TITLES)]
+    )
+
+    assert backend.list(path) == expected
+
+
+def test_folder_listing_skips_titles_with_empty_segments():
+    from hegemony_secret_1password._folders import folder_children
+
+    titles = ["a//b", "a/c", "/lead", "x"]
+    assert folder_children(titles, "") == ["a/", "x"]
+    assert folder_children(titles, "a") == ["c"]
+
+
 def test_backends_satisfy_listable_protocol():
     from hegemony_secret_sdk import ListableSecretBackend
 
