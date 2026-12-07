@@ -59,7 +59,7 @@ Licensing questions: [contact@hegemony.sh](mailto:contact@hegemony.sh).
 
 ## Development setup
 
-You need Python 3.11 or newer (CI runs 3.12) and [uv](https://docs.astral.sh/uv/);
+You need Python 3.11 or newer (CI runs 3.14, the version the Hegemony images run) and [uv](https://docs.astral.sh/uv/);
 [Task](https://taskfile.dev/) is optional. You do not need a checkout of the
 Hegemony platform, and no Vault, OpenBao or 1Password server: the tests mock
 the clients.
