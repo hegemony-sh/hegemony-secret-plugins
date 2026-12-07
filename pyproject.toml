@@ -64,6 +64,9 @@ indent-style = "space"
 asyncio_mode = "auto"
 testpaths = ["tests"]
 pythonpath = ["."]
+markers = [
+    "integration: needs a live backend server; scripts/run_integration.py starts one",
+]
 
 [tool.ty.environment]
 python-version = "3.11"

@@ -19,6 +19,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any, cast
 
+from ._folders import folder_children, split_list_path
+
 logger = logging.getLogger(__name__)
 
 # The Connect SDK's title-based lookups embed the HTTP status only in the exception
@@ -269,26 +271,28 @@ class OnePasswordConnectBackend:
 
     # builtins.list because the method name shadows the builtin in class scope.
     def list(self, path: str = "") -> builtins.list[str]:
-        """List vaults (empty ``path``) or the item titles inside one vault.
+        """List vaults (empty ``path``), or the folders and items inside a vault.
+
+        A ``/`` in an item title is read as a folder separator (see ``_folders``),
+        so the item ``acme/secrets/db`` in vault ``orgs`` is reached by listing
+        ``orgs``, then ``orgs/acme``, then ``orgs/acme/secrets``.
 
         Args:
-            path: ``""`` to list vault names (returned with a trailing ``"/"``), or a
-                vault title/id to list its item titles (leaf entries).
+            path: ``""`` to list vault names, or ``"<vault>[/<folder>...]"``.
 
         Returns:
-            The immediate children under ``path``; ``[]`` for an unknown vault or for
-            anything deeper (items are leaves).
+            The immediate children under ``path``: vaults and folders end with
+            ``"/"``, items do not. ``[]`` for an unknown vault or folder.
         """
-        normalized = path.strip("/")
-        if not normalized:
-            return [f"{vault.name}/" for vault in self._client.get_vaults() or []]
-        if "/" in normalized:
-            return []
+        vault, folder = split_list_path(path)
+        if not vault:
+            return [f"{entry.name}/" for entry in self._client.get_vaults() or []]
 
-        vault_id = self._resolve_vault_id(normalized)
+        vault_id = self._resolve_vault_id(vault)
         if vault_id is None:
             return []
-        return [item.title for item in self._client.get_items(vault_id) or []]
+        titles = (item.title or "" for item in self._client.get_items(vault_id) or [])
+        return folder_children(titles, folder)
 
     def _resolve_vault_id(self, vault: str) -> str | None:
         """Resolve a vault title or id to its id; return ``None`` if not found.

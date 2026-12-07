@@ -61,8 +61,8 @@ Licensing questions: [contact@hegemony.sh](mailto:contact@hegemony.sh).
 
 You need Python 3.11 or newer (CI runs 3.14, the version the Hegemony images run) and [uv](https://docs.astral.sh/uv/);
 [Task](https://taskfile.dev/) is optional. You do not need a checkout of the
-Hegemony platform, and no Vault, OpenBao or 1Password server: the tests mock
-the clients.
+Hegemony platform, and no Vault, OpenBao or 1Password server: the unit tests
+mock the clients.
 
 ```bash
 git clone https://github.com/hegemony-sh/hegemony-secret-plugins.git
@@ -108,6 +108,45 @@ holder and Jakub Trávník as the author, in the file's own comment syntax:
 ```
 
 <!-- REUSE-IgnoreEnd -->
+
+## Integration tests
+
+The integration tests in `tests/integration/` run a plugin against a real
+server. A plain `uv run pytest` skips them. To run them, you need Docker:
+`scripts/run_integration.py` starts a throwaway dev server on a loopback port,
+runs the tests against it and removes it again.
+
+```bash
+uv run python scripts/run_integration.py vault --image hashicorp/vault:1.21
+uv run python scripts/run_integration.py openbao --image openbao/openbao:2.7
+```
+
+Every backend runs the same shared suite,
+[`tests/integration/contract.py`](tests/integration/contract.py). It replays
+what the Hegemony UI does with a secret, with the same calls in the same order
+as the platform API: create, reveal, update and rotate, add and remove keys,
+delete, claim, discovery and the connection check, with multi-line, non-ASCII
+and long values. A backend that cannot do something (Terraform state key
+wrapping needs Vault Transit) declares that, so losing a capability fails the
+suite instead of skipping it. A new backend plugin subclasses
+`SecretBackendContract` in its own integration module and adds tests only for
+what is unique to it.
+
+Without `--image`, each backend's `latest` image is used (`task test:integration`
+runs them all). The [Integration workflow](.github/workflows/integration.yml)
+runs every supported server version on each pull request; when you change
+which versions are supported, change its matrix.
+
+1Password cannot run locally, so its integration tests use a real account: a
+vault with only test data and a service account limited to that vault. CI runs
+them nightly from `main`, with the token from the `integration-saas` GitHub
+environment. To run them yourself, use your own test vault, never one with real
+secrets in it:
+
+```bash
+HEGEMONY_IT_OP_SERVICE_ACCOUNT_TOKEN=... HEGEMONY_IT_OP_VAULT=hegemony-ci \
+  uv run pytest tests/integration/test_1password_integration.py -v
+```
 
 ## Commits and pull requests
 
@@ -155,7 +194,8 @@ depends on `hegemony-secret-sdk` and registers under the
 `hegemony.secret_backends` entry-point group is discovered by the platform. The
 [SDK README](packages/secret_sdk/README.md) shows how. Open an issue before you
 start on a new backend here, so we can agree whether it belongs in this
-repository or in a package of its own.
+repository or in a package of its own. A backend added here runs the shared
+[integration suite](#integration-tests) against a real server or account.
 
 ## Releasing
 

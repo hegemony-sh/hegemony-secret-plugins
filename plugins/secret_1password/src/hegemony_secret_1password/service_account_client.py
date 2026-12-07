@@ -24,6 +24,8 @@ from dataclasses import dataclass
 from importlib.metadata import PackageNotFoundError, version as _package_version
 from typing import Any, TypeVar
 
+from ._folders import folder_children, split_list_path
+
 logger = logging.getLogger(__name__)
 
 _T = TypeVar("_T")
@@ -360,30 +362,31 @@ class OnePasswordServiceAccountBackend:
         _runner().run(self._delete(client, vault, item_name))
 
     async def _list(self, client: Any, path: str) -> builtins.list[str]:
-        normalized = path.strip("/")
-        if not normalized:
+        vault, folder = split_list_path(path)
+        if not vault:
             vault_overviews = await client.vaults.list()
             return [f"{overview.title}/" for overview in vault_overviews]
-        if "/" in normalized:
-            return []
 
-        vault_id = await self._find_vault_id(client, normalized)
+        vault_id = await self._find_vault_id(client, vault)
         if vault_id is None:
             return []
         item_overviews = await client.items.list(vault_id)
-        return [overview.title for overview in item_overviews]
+        return folder_children((overview.title for overview in item_overviews), folder)
 
     # builtins.list because the method name shadows the builtin in class scope.
     def list(self, path: str = "") -> builtins.list[str]:
-        """List vaults (empty ``path``) or the item titles inside one vault.
+        """List vaults (empty ``path``), or the folders and items inside a vault.
+
+        A ``/`` in an item title is read as a folder separator (see ``_folders``),
+        so the item ``acme/secrets/db`` in vault ``orgs`` is reached by listing
+        ``orgs``, then ``orgs/acme``, then ``orgs/acme/secrets``.
 
         Args:
-            path: ``""`` to list vault titles (returned with a trailing ``"/"``), or a
-                vault title/id to list its item titles (leaf entries).
+            path: ``""`` to list vault titles, or ``"<vault>[/<folder>...]"``.
 
         Returns:
-            The immediate children under ``path``; ``[]`` for an unknown vault or for
-            anything deeper (items are leaves).
+            The immediate children under ``path``: vaults and folders end with
+            ``"/"``, items do not. ``[]`` for an unknown vault or folder.
         """
         client = self._ensure_client()
         return _runner().run(self._list(client, path))

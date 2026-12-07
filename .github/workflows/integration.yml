@@ -1,0 +1,169 @@
+# SPDX-FileCopyrightText: 2026 Rexonix s.r.o.
+# SPDX-FileContributor: Jakub Trávník <jakub.travnik@gmail.com>
+#
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+name: Integration
+
+# Each secret backend plugin against a real server of every version we support.
+# Where the server can run locally, it is a throwaway dev-mode container that
+# scripts/run_integration.py starts on loopback: those jobs need no secret, and
+# a fork's pull request runs them like any other. A job takes well under a
+# minute. Services that exist only in the cloud (1Password) are tested against
+# a real test account, nightly, from `main` only.
+#
+# The pinned versions run on every pull request and push. The nightly run also
+# tries each server's `latest` image, so a new release that breaks the plugin
+# shows up before a user meets it; when it passes, add the new version to the
+# pinned list.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: integration-${{ github.event.pull_request.number || github.ref }}-${{ github.event_name }}
+  cancel-in-progress: true
+
+env:
+  PYTHON_VERSION: "3.14"
+  # uv reads UV_PYTHON; keep it equal to PYTHON_VERSION, as ci.yml does.
+  UV_PYTHON: "3.14"
+
+jobs:
+  vault-openbao:
+    name: ${{ matrix.backend }} ${{ matrix.version }}
+    # GitHub-hosted on purpose, not vars.CI_RUNNER: the jobs need Docker, and a
+    # fork's pull request must not run on the self-hosted host (see ci.yml).
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Recent minor versions of each. Drop one when its vendor stops fixing it.
+          - { backend: vault, image: hashicorp/vault, version: "1.19" }
+          - { backend: vault, image: hashicorp/vault, version: "1.20" }
+          - { backend: vault, image: hashicorp/vault, version: "1.21" }
+          - { backend: vault, image: hashicorp/vault, version: "2.0" }
+          - { backend: vault, image: hashicorp/vault, version: "2.1" }
+          - { backend: vault, image: hashicorp/vault, version: "2.2" }
+          - { backend: openbao, image: openbao/openbao, version: "2.5" }
+          - { backend: openbao, image: openbao/openbao, version: "2.6" }
+          - { backend: openbao, image: openbao/openbao, version: "2.7" }
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
+        with:
+          version: "0.13.9"
+
+      - name: Install dependencies
+        run: uv sync --frozen --all-packages
+
+      - name: Run integration tests
+        env:
+          BACKEND: ${{ matrix.backend }}
+          IMAGE: ${{ matrix.image }}:${{ matrix.version }}
+        run: uv run python scripts/run_integration.py "$BACKEND" --image "$IMAGE"
+
+  vault-openbao-latest:
+    name: ${{ matrix.backend }} latest
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        backend: [vault, openbao]
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
+        with:
+          version: "0.13.9"
+
+      - name: Install dependencies
+        run: uv sync --frozen --all-packages
+
+      # No --image: the script's default for each backend is its `latest` tag.
+      - name: Run integration tests
+        env:
+          BACKEND: ${{ matrix.backend }}
+        run: uv run python scripts/run_integration.py "$BACKEND"
+
+  # 1Password cannot run in a container, so this job uses a real account: a
+  # vault holding only test data and a service account limited to it. The
+  # token lives in the `integration-saas` environment, which only `main` may
+  # use, so a pull request's code never sees it. Nightly and by hand only: the
+  # account's daily request limit is small.
+  onepassword:
+    name: 1Password (service account)
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: integration-saas
+    concurrency:
+      # One run at a time: the tests clear leftover items of earlier runs.
+      group: integration-onepassword
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
+        with:
+          version: "0.13.9"
+
+      - name: Install dependencies
+        run: uv sync --frozen --all-packages
+
+      # Without these the tests skip, and a skipped run would look green.
+      - name: Check the account is configured
+        env:
+          HEGEMONY_IT_OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
+          HEGEMONY_IT_OP_VAULT: ${{ vars.OP_TEST_VAULT }}
+        run: |
+          if [ -z "$HEGEMONY_IT_OP_SERVICE_ACCOUNT_TOKEN" ] || [ -z "$HEGEMONY_IT_OP_VAULT" ]; then
+            echo "::error::Set the OP_SERVICE_ACCOUNT_TOKEN secret and the OP_TEST_VAULT variable in the integration-saas environment"
+            exit 1
+          fi
+
+      - name: Run integration tests
+        env:
+          HEGEMONY_IT_OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
+          HEGEMONY_IT_OP_VAULT: ${{ vars.OP_TEST_VAULT }}
+        run: uv run pytest tests/integration/test_1password_integration.py -v --tb=short
