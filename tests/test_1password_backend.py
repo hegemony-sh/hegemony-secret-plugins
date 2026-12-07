@@ -93,7 +93,8 @@ def _connect_backend_with_mock_client() -> tuple[OnePasswordConnectBackend, Magi
     with patch("onepasswordconnectsdk.client.new_client") as mock_new_client:
         mock_client = MagicMock()
         mock_new_client.return_value = mock_client
-        backend = OnePasswordConnectBackend(config)
+        # No waiting for writes to settle: the mock has no local copy to catch up.
+        backend = OnePasswordConnectBackend(config, settle_timeout=0)
     return backend, mock_client
 
 
@@ -202,6 +203,97 @@ def test_connect_write_replaces_fields_of_existing_item():
     item_uuid, vault_id, item = mock_client.update_item.call_args.args
     assert (item_uuid, vault_id) == ("item-1", "vault-1")
     assert [(f.label, f.value) for f in item.fields] == [("password", "rotated")]
+
+
+class _LaggingConnect:
+    """A Connect server whose reads show each write only after a few more reads."""
+
+    def __init__(self, lag: int) -> None:
+        self.lag = lag
+        self.items: dict[str, MagicMock] = {}  # what reads see
+        self._pending: list[tuple[int, Any]] = []
+        self.reads = 0
+
+    def _apply_due(self) -> None:
+        self.reads += 1
+        due = [change for at, change in self._pending if at <= self.reads]
+        self._pending = [(at, c) for at, c in self._pending if at > self.reads]
+        for change in due:
+            change()
+
+    def later(self, change: Any) -> None:
+        self._pending.append((self.reads + self.lag, change))
+
+    def get_item(self, item: str, vault_id: str) -> MagicMock:
+        from onepasswordconnectsdk.errors import FailedToRetrieveItemException
+
+        self._apply_due()
+        for stored in self.items.values():
+            if item in (stored.id, stored.title):
+                return stored
+        raise FailedToRetrieveItemException("Found 0 items", status_code=404)
+
+    def create_item(self, vault_id: str, item: Any) -> MagicMock:
+        stored = MagicMock(id="item-1", title=item.title, category="SECURE_NOTE", version=1)
+        stored.fields = item.fields
+        self.later(lambda: self.items.__setitem__(stored.id, stored))
+        return stored
+
+    def update_item(self, item_id: str, vault_id: str, item: Any) -> MagicMock:
+        stored = MagicMock(id=item_id, title=item.title, category="SECURE_NOTE")
+        stored.fields, stored.version = item.fields, item.version + 1
+        self.later(lambda: self.items.__setitem__(item_id, stored))
+        return stored
+
+    def delete_item(self, item_id: str, vault_id: str) -> None:
+        self.later(lambda: self.items.pop(item_id))
+
+
+def _lagging_backend(lag: int, settle_timeout: float = 5) -> tuple[Any, _LaggingConnect]:
+    backend, mock_client = _connect_backend_with_mock_client()
+    mock_client.get_vaults.return_value = [_fake_connect_vault("vault-1", "Engineering")]
+    server = _LaggingConnect(lag)
+    for name in ("get_item", "create_item", "update_item", "delete_item"):
+        setattr(mock_client, name, getattr(server, name))
+    backend._settle_timeout = settle_timeout
+    return backend, server
+
+
+@pytest.fixture
+def no_sleep(monkeypatch):
+    monkeypatch.setattr("hegemony_secret_1password.connect_client.time.sleep", lambda _: None)
+
+
+def test_connect_reads_see_each_write_although_the_server_lags(no_sleep):
+    backend, _ = _lagging_backend(lag=3)
+
+    backend.write("Engineering/Database", {"password": "first"})
+    assert backend.read("Engineering/Database") == {"password": "first"}
+
+    backend.write("Engineering/Database", {"password": "second"})
+    assert backend.read("Engineering/Database") == {"password": "second"}
+
+    backend.delete("Engineering/Database")
+    assert backend.read("Engineering/Database") is None
+
+
+def test_connect_write_right_after_create_updates_instead_of_duplicating(no_sleep):
+    backend, server = _lagging_backend(lag=3)
+
+    backend.write("Engineering/Database", {"password": "first"})
+    backend.write("Engineering/Database", {"password": "second"})
+
+    assert list(server.items) == ["item-1"]
+
+
+def test_connect_write_that_never_settles_only_warns(caplog):
+    backend, _ = _lagging_backend(lag=10_000, settle_timeout=0)
+
+    with caplog.at_level("WARNING"):
+        backend.write("Engineering/Database", {"password": "first"})
+
+    assert "did not show the new item 'Database'" in caplog.text
+    assert "first" not in caplog.text
 
 
 def test_connect_write_unknown_vault_raises():
