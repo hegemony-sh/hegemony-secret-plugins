@@ -160,8 +160,12 @@ what is unique to it.
 
 Without `--image`, each backend's `latest` image is used (`task test:integration`
 runs them all). The [Integration workflow](.github/workflows/integration.yml)
-runs every supported server version on each pull request; when you change
-which versions are supported, change its matrix.
+runs every supported server version on each push to `main` and nightly; when
+you change which versions are supported, change its matrix. A pull request runs
+only the backends it can affect: the plugin it changes, or all of them when it
+changes shared code such as the SDK or the contract.
+[`scripts/integration_scope.py`](scripts/integration_scope.py) holds the path
+lists; add a new backend there when you add its integration job.
 
 1Password cannot run locally, so its integration tests use a real account: a
 vault with only test data and a service account limited to that vault. CI runs
