@@ -687,7 +687,47 @@ def test_retry_after(message: str, seconds: float):
 
 def test_only_a_429_is_a_rate_limit():
     assert classify("Try again in 30s.") is BitwardenSmError
+    assert classify("unexpected argument '429' found") is BitwardenSmError
+    assert classify("key 'too many requests' is invalid") is BitwardenSmError
     assert classify("status code 429") is BitwardenSmRateLimitError
+
+
+@pytest.mark.parametrize("command", ["secret create", "secret edit", "secret delete"])
+def test_a_rate_limited_change_is_sent_again_once(
+    backend: BitwardenSmBackend,
+    fake: FakeBws,
+    sleeps: list[float],
+    caplog: pytest.LogCaptureFixture,
+    command: str,
+):
+    if command != "secret create":
+        backend.write("a", {"password": "first-value"})
+    fake.update(rate_limited=1, rate_limited_command=command)
+    if command == "secret delete":
+        backend.delete("a")
+        assert fake.secrets == []
+    else:
+        backend.write("a", {"password": "hunter2-value"})
+        assert [s["key"] for s in fake.secrets] == ["a"]
+        assert backend.read("a") == {"password": "hunter2-value"}
+    assert sleeps == [60.0]
+    assert fake.state["rate_limited"] == 0
+    assert "hunter2" not in caplog.text
+
+
+def test_a_change_the_limit_keeps_refusing_fails_without_its_value(
+    backend: BitwardenSmBackend,
+    fake: FakeBws,
+    sleeps: list[float],
+    caplog: pytest.LogCaptureFixture,
+):
+    fake.update(rate_limited=10, rate_limited_command="secret create")
+    with pytest.raises(BitwardenSmRateLimitError) as caught:
+        backend.write("a", {"password": "hunter2-value"})
+    assert "hunter2" not in str(caught.value)
+    assert "hunter2" not in caplog.text
+    assert fake.secrets == []
+    assert sleeps == [60.0, 60.0]
 
 
 def test_timeout(make_backend, fake: FakeBws):

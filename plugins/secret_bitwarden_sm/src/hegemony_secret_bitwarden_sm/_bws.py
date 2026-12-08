@@ -63,7 +63,9 @@ _AUTH_PATTERN = re.compile(
 # changed nothing and is sent again: this often, waiting what the server asks.
 MAX_RATE_LIMIT_RETRIES = 2
 MAX_RETRY_AFTER_SECONDS = 60.0
-_RATE_LIMIT_PATTERN = re.compile(r"\b429\b|too many requests", re.IGNORECASE)
+# Only the forms the CLI reports an HTTP status in, so that an argument it echoes
+# back ("unexpected argument '429'") is not taken for one.
+_RATE_LIMIT_PATTERN = re.compile(r"\[429 Too Many Requests\]|status code 429\b", re.IGNORECASE)
 _RETRY_AFTER_PATTERN = re.compile(r"try again in (\d+(?:\.\d+)?)\s*(ms|s|m|h)?\b", re.IGNORECASE)
 _PERMISSION_PATTERN = re.compile(r"status code 403|access denied|forbidden", re.IGNORECASE)
 _NOT_FOUND_PATTERN = re.compile(r"status code 404|not found", re.IGNORECASE)

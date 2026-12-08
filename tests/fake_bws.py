@@ -159,8 +159,12 @@ def main() -> None:
     )
     if not state_dir or not os.path.isdir(state_dir):
         _fail("No such file or directory (os error 2)")
-    if state.get("rate_limited", 0) > 0:
-        # Bitwarden's rate limiter, before the server acts on anything.
+    # Bitwarden's rate limiter, before the server acts on anything; for every
+    # command, or only the one named in rate_limited_command ("secret create").
+    limited_command = state.get("rate_limited_command", "")
+    if state.get("rate_limited", 0) > 0 and (
+        not limited_command or " ".join(args[:2]) == limited_command
+    ):
         state["rate_limited"] -= 1
         save()
         _fail(
