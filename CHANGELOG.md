@@ -1,3 +1,16 @@
+## [0.5.0](https://github.com/hegemony-sh/hegemony-secret-plugins/compare/v0.4.2...v0.5.0) (2026-12-08)
+
+### Features
+
+* **bitwarden:** add a Bitwarden Password Manager backend ([a3f2f2b](https://github.com/hegemony-sh/hegemony-secret-plugins/commit/a3f2f2b86a5e6237aa1bbb41f6fb33a71b043436)), closes [#48](https://github.com/hegemony-sh/hegemony-secret-plugins/issues/48)
+
+### Bug Fixes
+
+* **bitwarden:** keep secrets out of URL errors, honour notes removal ([80d44bb](https://github.com/hegemony-sh/hegemony-secret-plugins/commit/80d44bbbd0129049101e53d303bbf77087c7b3eb))
+* **bitwarden:** never resend a create, refuse same-named collections ([1b0c101](https://github.com/hegemony-sh/hegemony-secret-plugins/commit/1b0c101cba3d24a12a00d02e7e7b4e038e8f15b3))
+* **bitwarden:** say why bw serve did not become ready ([ef78eb4](https://github.com/hegemony-sh/hegemony-secret-plugins/commit/ef78eb47760deea3002fdc8fdfe52886ecce265f))
+* **bitwarden:** wait until bw lists each change before returning ([3d5da39](https://github.com/hegemony-sh/hegemony-secret-plugins/commit/3d5da3905a86f8aaab6d8fe3d8667fb3ed89470b))
+
 ## [0.4.2](https://github.com/hegemony-sh/hegemony-secret-plugins/compare/v0.4.1...v0.4.2) (2026-12-08)
 
 ### Bug Fixes
