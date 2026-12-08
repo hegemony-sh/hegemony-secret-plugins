@@ -254,10 +254,17 @@ def test_the_longest_value_is_the_longest_the_server_accepts():
 
 
 def test_a_value_too_long_for_bitwarden_is_refused_before_sending(cli):
+    cli.add("db", [NETWORK], notes="built-in")
     backend = make(cli)
+    # Built-in notes hold more than a custom field.
     backend.write("Network/db", {"k": "x" * 3695, "notes": "n" * 7439})
     assert backend.read("Network/db") == {"k": "x" * 3695, "notes": "n" * 7439}
     calls = len(cli.calls)
+
+    # A new item keeps "notes" in a custom field, so the field limit applies.
+    with pytest.raises(ValueError, match="'notes' is too long.*at most 3695 bytes"):
+        backend.write("Network/new", {"notes": "n" * 3696})
+    assert [i["name"] for i in cli.items] == ["db"]
 
     with pytest.raises(ValueError, match="value for key 'k' is too long") as caught:
         backend.write("Network/db", {"k": "s3cret" * 700})
@@ -269,7 +276,8 @@ def test_a_value_too_long_for_bitwarden_is_refused_before_sending(cli):
         backend.write("Network/db", {"notes": "n" * 7440})
     with pytest.raises(ValueError, match="key is too long"):
         backend.write("Network/db", {"k" * 3696: "v"})
-    assert len(cli.calls) == calls
+    # No change was sent: only the lookups that decide where "notes" goes.
+    assert not [c for c in cli.calls[calls:] if c[0] in ("POST", "PUT") and c[1] != "/sync"]
 
 
 def test_master_password_keeps_its_whitespace():

@@ -50,6 +50,21 @@ _MAX_ENCRYPTED_FIELD = 5000
 _MAX_ENCRYPTED_NOTES = 10000
 
 
+def _check_length(name: str, value: str, limit: int) -> None:
+    if _encrypted_length(value) > limit:
+        # Never the value itself: it is the secret.
+        raise ValueError(
+            f"Bitwarden secret value for key {name!r} is too long: Bitwarden "
+            f"stores at most {_max_plain_bytes(limit)} bytes (UTF-8) in it"
+        )
+
+
+def _check_lengths(fields: Mapping[str, str]) -> None:
+    """Refuse a custom field value Bitwarden would not store."""
+    for name, value in fields.items():
+        _check_length(name, value, _MAX_ENCRYPTED_FIELD)
+
+
 def _encrypted_length(text: str) -> int:
     """How long ``text`` is once encrypted: ``2.<iv>|<data>|<mac>``, each in base64.
 
@@ -543,13 +558,9 @@ class BitwardenBackend:
                 raise ValueError(
                     f"Bitwarden secret key is too long: at most {MAX_VALUE_BYTES} bytes"
                 )
-            limit = _MAX_ENCRYPTED_NOTES if name == "notes" else _MAX_ENCRYPTED_FIELD
-            if _encrypted_length(str(value)) > limit:
-                # Never the value itself: it is the secret.
-                raise ValueError(
-                    f"Bitwarden secret value for key {name!r} is too long: Bitwarden "
-                    f"stores at most {_max_plain_bytes(limit)} bytes (UTF-8) in it"
-                )
+            # The longest any value may be; once it is known whether "notes" goes
+            # to the built-in notes or a custom field, _check_lengths decides.
+            _check_length(name, str(value), _MAX_ENCRYPTED_NOTES)
         with self._lock:
             snapshot = self._refresh()
             item = self._find(snapshot, path)
@@ -564,6 +575,8 @@ class BitwardenBackend:
             # On success the snapshot is the one that showed the change: keep it.
 
     def _create(self, snapshot: _Snapshot, path: str, data: Mapping[str, Any]) -> None:
+        # A new item keeps every key, "notes" included, in a custom field.
+        _check_lengths({name: str(value) for name, value in data.items()})
         candidates = split_candidates(path, snapshot.collections)
         if not candidates:
             raise ValueError(
@@ -627,6 +640,7 @@ class BitwardenBackend:
             and _text(item.raw.get("notes"))
         ):
             notes = custom.pop("notes")
+        _check_lengths(custom)
         self._cli.request(
             "PUT",
             f"/object/item/{item.id}",
