@@ -199,13 +199,24 @@ tasks:
     cmds:
       - uv run pre-commit run --all-files
 
+  release:run:
+    desc: Start the Release workflow on main (releases only the packages with releasable changes)
+    cmds:
+      - gh workflow run release.yml --ref main
+      - echo "Started the Release workflow on main"
+
+  release:scope:
+    desc: "List the packages the next release would bump, and why. Usage: task release:scope [-- --since vX.Y.Z]"
+    cmds:
+      - python3 scripts/release_scope.py {{.CLI_ARGS}}
+
   version:set:
-    desc: "Update all package versions and plugin SDK pins. Usage: task version:set -- 0.2.0"
+    desc: "Set package versions and plugin SDK pins (all, or with --since TAG only those released since TAG). Usage: task version:set -- 0.2.0 [--since v0.1.0]"
     cmds:
       - uv run python scripts/set_version.py {{.CLI_ARGS}}
 
   version:verify:
-    desc: "Verify all package versions match a tag. Usage: task version:verify -- v0.2.0"
+    desc: "Verify package versions against a tag (all, or with --since TAG only those released since TAG). Usage: task version:verify -- v0.2.0 [--since v0.1.0]"
     cmds:
       - uv run python scripts/verify_release_version.py {{.CLI_ARGS}}
 
