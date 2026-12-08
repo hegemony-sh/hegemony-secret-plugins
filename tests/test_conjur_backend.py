@@ -271,6 +271,21 @@ def test_plain_http_needs_an_explicit_opt_in() -> None:
     assert config.allow_insecure_http is True
 
 
+def test_a_config_built_directly_refuses_http_without_the_opt_in() -> None:
+    def build(allow: bool) -> ConjurConfig:
+        return ConjurConfig(
+            url="http://conjur.example.test",
+            account=ACCOUNT,
+            login=LOGIN,
+            api_key=API_KEY,
+            allow_insecure_http=allow,
+        )
+
+    with pytest.raises(ValueError, match="allow_insecure_http"):
+        build(False)
+    assert build(True).url == "http://conjur.example.test"
+
+
 @pytest.mark.parametrize("account", ["a/b", "a:b", "a b"])
 def test_config_refuses_a_bad_account(account: str) -> None:
     with pytest.raises(ValueError, match="account"):

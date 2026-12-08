@@ -67,7 +67,10 @@ Details and limits:
 - **No empty values.** Conjur cannot store an empty value, so `write` refuses
   one. A variable that is declared but empty is ignored by `read` and `list`.
 - **History.** Conjur keeps the last 20 versions of each variable. Unchanged
-  values are not written again, so only real changes use up versions.
+  values are not written again, so only real changes use up versions, as long
+  as the login may read the values (`execute`). A login that may only `update`
+  cannot see the current value, so it writes every value and each write uses
+  up a version.
 - **No "delete a value".** Conjur has no call that empties a variable; removing a
   key or a secret removes the variables, with their history, through policy.
 - **Not atomic.** A write is up to two policy loads and one request per changed

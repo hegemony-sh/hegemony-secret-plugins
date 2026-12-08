@@ -279,7 +279,10 @@ def _run(
         )
     finally:
         if database:
-            subprocess.run(["docker", "rm", "--force", database], check=False, capture_output=True)
+            # --volumes: also drop the anonymous data volume the postgres image declares.
+            subprocess.run(
+                ["docker", "rm", "--force", "--volumes", database], check=False, capture_output=True
+            )
         if network:
             subprocess.run(["docker", "network", "rm", network], check=False, capture_output=True)
 

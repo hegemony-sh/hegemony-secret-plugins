@@ -174,6 +174,38 @@ def _flag(config: Mapping[str, Any], name: str) -> bool:
     return bool(value)
 
 
+def _check_url(url: str, allow_insecure_http: bool) -> str:
+    """Return the scheme of ``url`` if the backend may use it; raise otherwise."""
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        # The parser's message quotes the address, credentials included.
+        parts = None
+    if (
+        parts is None
+        or _bad_character(url)
+        or " " in url
+        or parts.scheme not in ("https", "http")
+        or not parts.hostname
+        or parts.username is not None
+        or parts.password is not None
+        or parts.query
+        or parts.fragment
+    ):
+        raise ValueError(
+            "Conjur backend config url must be an https:// address without "
+            "credentials, query or fragment, e.g. https://conjur.example.com"
+        )
+    # Plain HTTP puts the API key, the access token and every value on the wire.
+    if parts.scheme == "http" and not allow_insecure_http:
+        raise ValueError(
+            f"Conjur backend url {url} is not HTTPS: the API key and secret values "
+            "would be sent in cleartext. Use an https:// address, or set "
+            "allow_insecure_http to true to accept the risk (dev servers only)."
+        )
+    return parts.scheme
+
+
 @dataclass(frozen=True, repr=False)
 class ConjurConfig:
     """Configuration for a Conjur backend.
@@ -198,6 +230,11 @@ class ConjurConfig:
     ca_cert_file: str | None = None
     allow_insecure_http: bool = False
 
+    def __post_init__(self) -> None:
+        # from_dict checks this too; repeat it for a config built directly, so an
+        # http:// url never carries the API key without the explicit opt-in.
+        _check_url(self.url, self.allow_insecure_http)
+
     def __repr__(self) -> str:
         # The dataclass default would print the API key.
         return (
@@ -219,34 +256,7 @@ class ConjurConfig:
         """
         url = _required(config, "url").rstrip("/")
         allow_insecure_http = _flag(config, "allow_insecure_http")
-        try:
-            parts = urlsplit(url)
-        except ValueError:
-            # The parser's message quotes the address, credentials included.
-            parts = None
-        if (
-            parts is None
-            or _bad_character(url)
-            or " " in url
-            or parts.scheme not in ("https", "http")
-            or not parts.hostname
-            or parts.username is not None
-            or parts.password is not None
-            or parts.query
-            or parts.fragment
-        ):
-            raise ValueError(
-                "Conjur backend config url must be an https:// address without "
-                "credentials, query or fragment, e.g. https://conjur.example.com"
-            )
-        if parts.scheme == "http":
-            # Plain HTTP puts the API key, the access token and every value on the wire.
-            if not allow_insecure_http:
-                raise ValueError(
-                    f"Conjur backend url {url} is not HTTPS: the API key and secret values "
-                    "would be sent in cleartext. Use an https:// address, or set "
-                    "allow_insecure_http to true to accept the risk (dev servers only)."
-                )
+        if _check_url(url, allow_insecure_http) == "http":
             logger.warning(
                 "Conjur backend url %s is not HTTPS and allow_insecure_http is set: the API "
                 "key and secret values are sent in cleartext.",
