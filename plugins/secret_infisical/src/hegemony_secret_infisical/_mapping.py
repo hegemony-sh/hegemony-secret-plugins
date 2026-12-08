@@ -100,13 +100,15 @@ def _raw_decode(name: str) -> str | None:
 def _is_canonical_encoding(name: str) -> bool:
     """Whether ``name`` is what :func:`encode_segment` makes of some valid segment.
 
-    A name that decodes to a segment Hegemony refuses (``.``, a control character)
-    is no encoding: it stays a plain name, so the folder is still reachable.
+    A name that decodes to a segment Hegemony refuses (``.``, a control character,
+    a ``/``, which would split it into two segments) is no encoding: it stays a
+    plain name, so the folder is still reachable.
     """
     segment = _raw_decode(name)
     return (
         segment is not None
         and segment not in ("", ".", "..")
+        and "/" not in segment
         and not _CONTROL_CHAR_RE.search(segment)
         and _encode_unchecked(segment) == name
     )

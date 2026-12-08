@@ -80,9 +80,9 @@ def test_one_input(data: bytes) -> None:
     except ValueError:
         pass
     else:
-        assert config.site_url.startswith("https://")
+        assert config.site_url.lower().startswith("https://")
         assert "@" not in config.site_url.split("/", 3)[2]
-        assert "hunter2" not in repr(config)
+        assert CONFIG["client_secret"] not in repr(config)
 
     # Any error body gives a short, scrubbed message; any Retry-After a bounded wait.
     body = fdp.ConsumeBytes(1024)

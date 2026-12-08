@@ -64,8 +64,17 @@ class InfisicalNotFoundError(InfisicalError):
 
 def scrub(text: str, secrets: Iterable[str]) -> str:
     """``text`` cut to a readable length, with every one of ``secrets`` masked."""
-    for secret in sorted({s for s in secrets if s}, key=len, reverse=True):
-        text = text.replace(secret, "***")
+    # Each secret as sent, and as it reads inside the JSON a structured error is
+    # turned into (quotes, backslashes and newlines escaped; non-ASCII as-is or
+    # as \u escapes), longest first so no part of a longer one is left.
+    forms: set[str] = set()
+    for secret in secrets:
+        if secret:
+            forms.add(secret)
+            forms.add(json.dumps(secret, ensure_ascii=False)[1:-1])
+            forms.add(json.dumps(secret)[1:-1])
+    for form in sorted(forms, key=len, reverse=True):
+        text = text.replace(form, "***")
     text = " ".join(text.split())
     if len(text) > _MAX_MESSAGE_LENGTH:
         text = text[: _MAX_MESSAGE_LENGTH - 3] + "..."

@@ -29,7 +29,7 @@ from hegemony_secret_infisical import (
     build_infisical_backend,
     register,
 )
-from hegemony_secret_infisical._client import retry_after, scrub
+from hegemony_secret_infisical._client import retry_after, scrub, server_message
 from hegemony_secret_infisical._mapping import (
     VALUE_PREFIX,
     check_secret_name,
@@ -441,6 +441,9 @@ def test_an_address_the_url_parser_rejects_does_not_leak_its_credentials():
         # A name that looks like an encoding but is not a canonical one stays as it is.
         ("x--abc", "x--abc"),
         ("x--", "x--"),
+        # One that would decode to a "/" would split into two segments: it stays too.
+        ("x--a_2fb", "x--a_2fb"),
+        ("x--_2f", "x--_2f"),
     ],
 )
 def test_segments_map_to_folder_names_and_back(segment, name):
@@ -459,6 +462,8 @@ def test_every_folder_name_maps_back_to_one_segment():
         "x--_2E",
         "x--_zz",
         "x--x--_2e",
+        "x--a_2fb",
+        "x--_2f",
         "x--_ff",
         "_",
         "-",
@@ -973,6 +978,20 @@ def test_test_logs_in_afresh_and_checks_the_environment(server, backend):
 
 def test_test_passes_before_the_base_path_exists(server):
     _backend(server, base_path="/not/yet").test()
+
+
+@pytest.mark.parametrize(
+    "secret", ['pa"ss', "back\\slash", "two\nlines", "žluť kůň", 'hegemony-json:" padded "']
+)
+def test_scrub_masks_a_secret_echoed_inside_a_structured_error(secret):
+    response = httpx.Response(
+        400, json={"message": [{"path": ["value"], "received": secret, "note": "bad"}]}
+    )
+    message = scrub(server_message(response), [secret])
+    assert "***" in message and "bad" in message
+    assert secret not in message
+    assert json.dumps(secret)[1:-1] not in message
+    assert json.dumps(secret, ensure_ascii=False)[1:-1] not in message
 
 
 def test_scrub_masks_every_secret_and_shortens():
