@@ -59,6 +59,8 @@ jobs:
           persist-credentials: false
           # A pull request checks out its merge commit; the first parent is the
           # base branch, so the two commits give exactly the request's changes.
+          # --no-renames lists both sides of a move, so moving a file out of a
+          # plugin still tests that plugin.
           fetch-depth: 2
 
       - name: Choose the backends
@@ -67,7 +69,7 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
         run: |
           if [ "$EVENT_NAME" = "pull_request" ]; then
-            git diff --name-only HEAD^1 HEAD | python3 scripts/integration_scope.py >> "$GITHUB_OUTPUT"
+            git diff --name-only --no-renames HEAD^1 HEAD | python3 scripts/integration_scope.py >> "$GITHUB_OUTPUT"
           else
             python3 scripts/integration_scope.py --all >> "$GITHUB_OUTPUT"
           fi
