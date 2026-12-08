@@ -332,7 +332,8 @@ commit and the `vX.Y.Z` tag before it publishes the GitHub Release, so if
 publication fails after that push the tag exists without a Release, and the
 next run reads the tag as the last release. Maintainers publish that tag's
 assets by hand from a checkout of the tag: rebuild the wheels and sdists at
-that tag (`uv run python scripts/build_wheels.py`), write the checksums with
+that tag (`uv run python scripts/build_wheels.py`), keep only that release's
+packages (`uv run python scripts/prune_dist.py X.Y.Z`), write the checksums with
 `(cd dist && sha256sum *.whl *.tar.gz > SHA256SUMS)`, and run
 `gh release create vX.Y.Z --verify-tag ... dist/*.whl dist/*.tar.gz dist/SHA256SUMS`.
 The `pypi` job does not run in that case, because the workflow did not

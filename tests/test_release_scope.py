@@ -83,8 +83,8 @@ def _names(root: Path, released) -> list[str]:
         "feat: add",
         "fix(vault): mend",
         "perf: speed up",
-        "revert: undo",
-        'Revert "feat: add"',
+        'Revert "feat: add"\n\nThis reverts commit 0123abc.',
+        'revert: "feat: add"\n\nThis reverts commit 0123abc.',
         "refactor!: drop an option",
         "chore(deps): bump\n\nBREAKING CHANGE: needs Python 3.13",
     ],
@@ -94,7 +94,17 @@ def test_releasable_messages(message):
 
 
 @pytest.mark.parametrize(
-    "message", ["ci: run less", "docs: explain", "test: cover", "chore: tidy", "featx: no"]
+    "message",
+    [
+        "ci: run less",
+        "docs: explain",
+        "test: cover",
+        "chore: tidy",
+        "featx: no",
+        # semantic-release releases neither without the reverted commit's hash.
+        "revert: undo",
+        'Revert "feat: add"',
+    ],
 )
 def test_other_messages_release_nothing(message):
     assert not is_releasable(message)

@@ -122,7 +122,7 @@ README). For Conjur, install `hegemony-secret-conjur` the same way; for Infisica
 `hegemony-secret-infisical`, with its dependency `httpx`.
 
 ```bash
-VERSION=X.Y.Z   # a release tag without the leading v; see Compatibility
+VERSION=X.Y.Z   # the package's version, not the release tag; see Compatibility
 API_CONTAINER=<your API container name>
 WORKER_CONTAINER=<your worker container name>
 
@@ -144,7 +144,7 @@ before 0.3.6, download the wheel and check it against `SHA256SUMS` before
 installing it:
 
 ```bash
-VERSION=X.Y.Z   # a release tag without the leading v; see Compatibility
+VERSION=X.Y.Z   # the package's version; its wheel is in Release vX.Y.Z
 API_CONTAINER=<your API container name>
 WORKER_CONTAINER=<your worker container name>
 
@@ -230,8 +230,19 @@ or replacing the image.
 
 Each Hegemony release pins one release of this repository in its
 `.github/plugin-pins.json` and is built and tested against exactly that
-release. Install the release your platform pins; the newest one is on the
+release. Install the packages at the versions that release holds; the newest
+release is on the
 [Releases page](https://github.com/hegemony-sh/hegemony-secret-plugins/releases).
+
+A release bumps only the packages that changed in it, so a package's version is
+the one in its `pyproject.toml` at the pinned tag, which can be older than the
+tag. That version was published on PyPI and as Release `v<version>`. To read
+it, for example for `hegemony-secret-1password` at `v0.8.0`:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/hegemony-sh/hegemony-secret-plugins/v0.8.0/plugins/secret_1password/pyproject.toml \
+  | grep -m1 '^version'
+```
 
 | Hegemony | hegemony-secret-plugins |
 | --- | --- |

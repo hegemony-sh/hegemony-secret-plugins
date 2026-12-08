@@ -7,7 +7,8 @@
 
 A package is released when a commit since the last release tag touches its
 directory and is releasable under ``.releaserc.json``: ``feat``, ``fix``,
-``perf``, a revert or a breaking change. A ``ci``, ``test`` or ``docs`` commit,
+``perf``, a revert that names the reverted commit (as ``git revert`` writes
+it) or a breaking change. A ``ci``, ``test`` or ``docs`` commit,
 or a ``fix`` that touches no package directory, releases nothing. When the SDK
 is released every plugin is released too, because each pins the SDK's exact
 version.
@@ -46,10 +47,16 @@ class Commit(NamedTuple):
 
 # The types .releaserc.json releases, with an optional scope; "!" before the
 # colon marks a breaking change of any type.
-_RELEASABLE_HEADER = re.compile(r"^(?:feat|fix|perf|revert)(?:\([^)]*\))?!?:\s")
+_RELEASABLE_HEADER = re.compile(r"^(?:feat|fix|perf)(?:\([^)]*\))?!?:\s")
 _BREAKING_HEADER = re.compile(r"^[a-z]+(?:\([^)]*\))?!:\s")
 _BREAKING_FOOTER = re.compile(r"^BREAKING[ -]CHANGE:\s", re.MULTILINE)
-_GIT_REVERT = re.compile(r'^Revert "')
+# The conventionalcommits preset's revertPattern: semantic-release's
+# `revert: true` rule matches only a message that names the reverted commit
+# ("This reverts commit <sha>."), as `git revert` writes it. A bare
+# "revert: ..." header has the type "revert", which no rule releases.
+_REVERT = re.compile(
+    r'^(?:Revert|revert:)\s"?([\s\S]+?)"?\s*This reverts commit (\w*)\.', re.IGNORECASE
+)
 
 
 def is_releasable(message: str) -> bool:
@@ -58,7 +65,7 @@ def is_releasable(message: str) -> bool:
     return bool(
         _RELEASABLE_HEADER.match(header)
         or _BREAKING_HEADER.match(header)
-        or _GIT_REVERT.match(header)
+        or _REVERT.match(message)
         or _BREAKING_FOOTER.search(message)
     )
 
