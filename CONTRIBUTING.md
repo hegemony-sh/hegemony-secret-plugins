@@ -61,9 +61,9 @@ Licensing questions: [contact@hegemony.sh](mailto:contact@hegemony.sh).
 
 You need Python 3.11 or newer (CI runs 3.14, the version the Hegemony images run) and [uv](https://docs.astral.sh/uv/);
 [Task](https://taskfile.dev/) is optional. You do not need a checkout of the
-Hegemony platform, and no Vault, OpenBao, 1Password or Bitwarden server, nor
-the Bitwarden CLI: the unit tests mock the clients, and stand in a small fake
-for `bw`.
+Hegemony platform, and no Vault, OpenBao, 1Password, Bitwarden or Infisical
+server, nor the Bitwarden CLI: the unit tests mock the clients, and stand in
+small fakes for `bw` and for Infisical's API.
 
 ```bash
 git clone https://github.com/hegemony-sh/hegemony-secret-plugins.git
@@ -121,7 +121,14 @@ runs the tests against it and removes it again.
 uv run python scripts/run_integration.py vault --image hashicorp/vault:1.21
 uv run python scripts/run_integration.py openbao --image openbao/openbao:2.7
 uv run python scripts/run_integration.py vaultwarden --image vaultwarden/server:1.37.5
+uv run python scripts/run_integration.py infisical --image infisical/infisical:v0.167.23
 ```
+
+Infisical needs PostgreSQL and Redis: the script starts them as sidecar
+containers on a Docker network made for the run, gives the server encryption
+keys made for the run, and waits for its database migrations (about a minute).
+The tests then bootstrap the server through its admin API: an admin, an
+organization, a project and the machine identities they log in as.
 
 The Bitwarden tests drive the real Bitwarden CLI, so they also need `bw` 2025.9.0
 or newer (`npm install -g @bitwarden/cli`, or set `HEGEMONY_IT_BW_PATH`). They
@@ -189,6 +196,21 @@ HEGEMONY_IT_BW_SERVER_URL=https://vault.bitwarden.eu HEGEMONY_IT_BW_CLIENTID=use
   task test:integration:bitwarden-cloud
 ```
 
+The Infisical Cloud tests use a machine identity with Universal Auth, made for
+them, that is a member of one test project. They write only under
+`/hegemony-it` in the given environment. CI keeps its credentials in the
+`integration-saas` environment as the `INFISICAL_CLIENT_ID` and
+`INFISICAL_CLIENT_SECRET` secrets, with the `INFISICAL_PROJECT_ID`,
+`INFISICAL_ENVIRONMENT` and, optionally, `INFISICAL_SITE_URL` (default
+`https://app.infisical.com`) variables; the nightly job skips with a notice
+until they are set. To run them yourself:
+
+```bash
+HEGEMONY_IT_INFISICAL_SITE_URL=https://app.infisical.com HEGEMONY_IT_INFISICAL_CLIENT_ID=... \
+  HEGEMONY_IT_INFISICAL_CLIENT_SECRET=... HEGEMONY_IT_INFISICAL_PROJECT_ID=... \
+  HEGEMONY_IT_INFISICAL_ENVIRONMENT=dev task test:integration:infisical-cloud
+```
+
 ## Commits and pull requests
 
 Use [Conventional Commits](https://www.conventionalcommits.org/) for every
@@ -210,8 +232,8 @@ description what you ran.
 ## Test fixtures
 
 Test data and examples are synthetic. Never commit a real token, role or secret
-ID, password, service account token, Connect token, API key, master password or
-private key, even one that
+ID, password, service account token, Connect token, API key, master password,
+client secret or private key, even one that
 has been revoked or is only ever used in a test, and never the address of a real
 server.
 
@@ -223,8 +245,8 @@ server.
   Docker-style service names such as `vault` and `openbao`, and the private
   ranges of RFC 1918 for addresses.
 - Use made-up people and organizations (`alice`, `acme`), never real ones.
-- Never paste output captured from a real Vault, OpenBao, 1Password or Bitwarden
-  server, or from the Bitwarden CLI.
+- Never paste output captured from a real Vault, OpenBao, 1Password, Bitwarden
+  or Infisical server, or from the Bitwarden CLI.
   Write the smallest response the test needs by hand.
 
 If a scanner reports a fixture, change the fixture; do not suppress the finding
@@ -332,7 +354,7 @@ request that bumps the pinned SHA.
 
 ## Fuzzing
 
-Atheris targets in `fuzz/` exercise Vault Transit keys and timeout configuration, Vault secret paths (the request URL must stay under `path_prefix` and the KV mount), 1Password reference paths and lookup errors, and Bitwarden collection paths, server addresses and Bitwarden CLI output.
+Atheris targets in `fuzz/` exercise Vault Transit keys and timeout configuration, Vault secret paths (the request URL must stay under `path_prefix` and the KV mount), 1Password reference paths and lookup errors, Bitwarden collection paths, server addresses and Bitwarden CLI output, and Infisical folder-name encoding, secret names, value wrapping, site addresses and error bodies.
 Each target combines malformed raw inputs with generated valid cases and
 checks semantic properties. Targets use only synthetic data and perform no
 network requests, secret lookups or notification delivery.

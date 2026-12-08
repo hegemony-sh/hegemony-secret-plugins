@@ -8,9 +8,9 @@ name: Integration
 # Each secret backend plugin against a real server of every version we support.
 # Where the server can run locally, it is a throwaway dev-mode container that
 # scripts/run_integration.py starts on loopback: those jobs need no secret, and
-# a fork's pull request runs them like any other. A job takes well under a
-# minute. Services that exist only in the cloud (1Password) are tested against
-# a real test account, nightly, from `main` only.
+# a fork's pull request runs them like any other. A job takes a few minutes
+# at most. Cloud services (1Password, Bitwarden, Infisical Cloud) are tested
+# against a real test account, nightly, from `main` only.
 #
 # The pinned versions run on every pull request and push. The nightly run also
 # tries each server's `latest` image, so a new release that breaks the plugin
@@ -203,6 +203,132 @@ jobs:
 
       - name: Run integration tests
         run: uv run python scripts/run_integration.py vaultwarden
+
+  # Self-hosted Infisical, with the PostgreSQL and Redis it needs as sidecar
+  # containers on a network made for the run. The tests bootstrap the server
+  # themselves (admin, organization, project, machine identities). The first
+  # start runs every database migration, which takes about a minute.
+  infisical:
+    name: infisical ${{ matrix.version }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        # Infisical ships patch releases of one minor line at a time: test the
+        # newest patch of the current and the two previous minor versions.
+        version: ["v0.165.1", "v0.166.9", "v0.167.23"]
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
+        with:
+          version: "0.13.9"
+
+      - name: Install dependencies
+        run: uv sync --frozen --all-packages
+
+      - name: Run integration tests
+        env:
+          IMAGE: infisical/infisical:${{ matrix.version }}
+        run: uv run python scripts/run_integration.py infisical --image "$IMAGE"
+
+  infisical-latest:
+    name: infisical latest
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
+        with:
+          version: "0.13.9"
+
+      - name: Install dependencies
+        run: uv sync --frozen --all-packages
+
+      # No --image: the script's default is the `latest` tag.
+      - name: Run integration tests
+        run: uv run python scripts/run_integration.py infisical
+
+  # Infisical Cloud, with a machine identity (Universal Auth) made for these
+  # tests, a member of one test project. Everything is written under
+  # /hegemony-it in the given environment. Same rules as the other cloud jobs:
+  # `main` only, nightly and by hand, secrets in the `integration-saas`
+  # environment. Until the account is set up the job skips with a notice.
+  infisical-cloud:
+    name: Infisical (cloud)
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: integration-saas
+    concurrency:
+      # One run at a time: the tests clear leftover folders of earlier runs.
+      group: integration-infisical-cloud
+      cancel-in-progress: false
+    env:
+      HEGEMONY_IT_INFISICAL_SITE_URL: ${{ vars.INFISICAL_SITE_URL || 'https://app.infisical.com' }}
+      HEGEMONY_IT_INFISICAL_PROJECT_ID: ${{ vars.INFISICAL_PROJECT_ID }}
+      HEGEMONY_IT_INFISICAL_ENVIRONMENT: ${{ vars.INFISICAL_ENVIRONMENT }}
+    steps:
+      - name: Check the account is configured
+        id: configured
+        env:
+          HEGEMONY_IT_INFISICAL_CLIENT_ID: ${{ secrets.INFISICAL_CLIENT_ID }}
+          HEGEMONY_IT_INFISICAL_CLIENT_SECRET: ${{ secrets.INFISICAL_CLIENT_SECRET }}
+        run: |
+          for name in HEGEMONY_IT_INFISICAL_CLIENT_ID HEGEMONY_IT_INFISICAL_CLIENT_SECRET \
+              HEGEMONY_IT_INFISICAL_PROJECT_ID HEGEMONY_IT_INFISICAL_ENVIRONMENT; do
+            if [ -z "${!name}" ]; then
+              echo "::notice::Infisical Cloud tests skipped: set the INFISICAL_CLIENT_ID and INFISICAL_CLIENT_SECRET secrets and the INFISICAL_PROJECT_ID and INFISICAL_ENVIRONMENT variables (INFISICAL_SITE_URL optional) in the integration-saas environment"
+              echo "ready=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          done
+          echo "ready=true" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
+        with:
+          version: "0.13.9"
+
+      - name: Install dependencies
+        run: uv sync --frozen --all-packages
+
+      - name: Run integration tests
+        if: steps.configured.outputs.ready == 'true'
+        env:
+          HEGEMONY_IT_INFISICAL_CLIENT_ID: ${{ secrets.INFISICAL_CLIENT_ID }}
+          HEGEMONY_IT_INFISICAL_CLIENT_SECRET: ${{ secrets.INFISICAL_CLIENT_SECRET }}
+        run: uv run pytest tests/integration/test_infisical_integration.py -v --tb=short
 
   # 1Password cannot run in a container, so this job uses a real account: a
   # vault holding only test data and a service account limited to it. The

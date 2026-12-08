@@ -13,9 +13,13 @@ this script, so a run on a laptop is the run CI does.
     uv run python scripts/run_integration.py vault --image hashicorp/vault:1.21
     uv run python scripts/run_integration.py openbao --image openbao/openbao:2.7
     uv run python scripts/run_integration.py vaultwarden --image vaultwarden/server:1.37.5
+    uv run python scripts/run_integration.py infisical --image infisical/infisical:v0.167.23
 
 The Bitwarden CLI only talks to https:// servers, so Vaultwarden gets a certificate
 made for the run, and its tests are told which CA file to trust.
+
+Infisical needs PostgreSQL and Redis: they run as sidecar containers on a Docker
+network made for the run, and the server gets encryption keys made for the run.
 
 Extra arguments after ``--`` go to pytest::
 
@@ -27,6 +31,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import secrets
 import ssl
 import subprocess
 import sys
@@ -46,6 +51,17 @@ DEV_ROOT_TOKEN = "dev-root"
 
 
 @dataclass(frozen=True)
+class Sidecar:
+    """A service the server needs, reached on the run's network by ``alias``."""
+
+    alias: str
+    image: str
+    env: dict[str, str] = field(default_factory=dict)
+    # Run in the container until it succeeds before the server starts.
+    ready_cmd: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
 class Backend:
     """How to start one backend's dev server and what its tests are told."""
 
@@ -60,6 +76,10 @@ class Backend:
     # get the certificate's path in ca_env.
     tls: bool = False
     ca_env: str = ""
+    sidecars: tuple[Sidecar, ...] = ()
+    # Container variables set to a fresh random hex key for each run.
+    random_keys: tuple[str, ...] = ()
+    startup_timeout: float = 60.0
 
 
 BACKENDS: dict[str, Backend] = {
@@ -98,6 +118,37 @@ BACKENDS: dict[str, Backend] = {
         tls=True,
         ca_env="HEGEMONY_IT_VAULTWARDEN_CA",
     ),
+    "infisical": Backend(
+        default_image="infisical/infisical:latest",
+        container_port=8080,
+        health_path="/api/status",
+        test_path="tests/integration/test_infisical_integration.py",
+        address_env="HEGEMONY_IT_INFISICAL_ADDR",
+        container_env={
+            "NODE_ENV": "production",
+            # The database lives only for the run, on the run's own network.
+            "DB_CONNECTION_URI": "postgres://infisical:infisical@db:5432/infisical",
+            "REDIS_URL": "redis://redis:6379",
+            "SITE_URL": "http://localhost:8080",
+            "TELEMETRY_ENABLED": "false",
+        },
+        random_keys=("ENCRYPTION_KEY", "AUTH_SECRET"),
+        sidecars=(
+            Sidecar(
+                alias="db",
+                image="postgres:14-alpine",
+                env={
+                    "POSTGRES_USER": "infisical",
+                    "POSTGRES_PASSWORD": "infisical",
+                    "POSTGRES_DB": "infisical",
+                },
+                ready_cmd=("pg_isready", "--username=infisical", "--host=127.0.0.1"),
+            ),
+            Sidecar(alias="redis", image="redis:7-alpine", ready_cmd=("redis-cli", "ping")),
+        ),
+        # The first start runs every database migration.
+        startup_timeout=300.0,
+    ),
 }
 
 
@@ -120,6 +171,18 @@ def _host_port(container: str, container_port: int) -> int:
         if binding.get("HostIp") in ("127.0.0.1", "0.0.0.0", ""):
             return int(binding["HostPort"])
     raise RuntimeError(f"container {container} publishes no port for {container_port}/tcp")
+
+
+def _wait_ready(container: str, command: tuple[str, ...], timeout_s: float) -> None:
+    deadline = time.monotonic() + timeout_s
+    while time.monotonic() < deadline:
+        result = subprocess.run(
+            ["docker", "exec", container, *command], check=False, capture_output=True
+        )
+        if result.returncode == 0:
+            return
+        time.sleep(1)
+    raise RuntimeError(f"{container} did not become ready in {timeout_s:.0f}s")
 
 
 def _make_certificate(directory: Path) -> Path:
@@ -179,7 +242,10 @@ def main(argv: list[str] | None = None) -> int:
         "--image", help="container image to test against (default: the backend's latest)"
     )
     parser.add_argument(
-        "--startup-timeout", type=float, default=60.0, help="seconds to wait for the server"
+        "--startup-timeout",
+        type=float,
+        default=None,
+        help="seconds to wait for the server (default: the backend's own, 60 for most)",
     )
     # Split off what follows "--" by hand: with a "*" positional, argparse before
     # Python 3.13 rejects "--image X -- -k name" as unrecognized arguments.
@@ -196,6 +262,9 @@ def main(argv: list[str] | None = None) -> int:
     env_args: list[str] = []
     for key, value in backend.container_env.items():
         env_args += ["-e", f"{key}={value}"]
+    for key in backend.random_keys:
+        # 16 random bytes as hex: the shape Infisical's ENCRYPTION_KEY wants.
+        env_args += ["-e", f"{key}={secrets.token_hex(16)}"]
     with tempfile.TemporaryDirectory(prefix="hegemony-it-tls-") as tls_dir:
         certificate = _make_certificate(Path(tls_dir)) if backend.tls else None
         if certificate is not None:
@@ -213,7 +282,61 @@ def _run(
     args: argparse.Namespace,
 ) -> int:
     container = f"hegemony-it-{name}-{uuid.uuid4().hex[:8]}"
+    startup_timeout = args.startup_timeout or backend.startup_timeout
+    sidecars: list[str] = []
+    network_args: list[str] = []
+    if backend.sidecars:
+        network = container
+        _docker("network", "create", network, capture=True)
+        network_args = ["--network", network]
+    try:
+        for sidecar in backend.sidecars:
+            sidecar_name = f"{container}-{sidecar.alias}"
+            sidecars.append(sidecar_name)
+            print(f"Starting {sidecar.image} as {sidecar_name}", flush=True)
+            sidecar_env = [arg for k, v in sidecar.env.items() for arg in ("-e", f"{k}={v}")]
+            _docker(
+                "run",
+                "--detach",
+                "--name",
+                sidecar_name,
+                *network_args,
+                "--network-alias",
+                sidecar.alias,
+                *sidecar_env,
+                sidecar.image,
+                capture=True,
+            )
+        for sidecar, sidecar_name in zip(backend.sidecars, sidecars, strict=True):
+            if sidecar.ready_cmd:
+                _wait_ready(sidecar_name, sidecar.ready_cmd, startup_timeout)
+        return _run_server(
+            backend,
+            image,
+            container,
+            env_args + network_args,
+            certificate,
+            pytest_args,
+            startup_timeout,
+        )
+    finally:
+        for sidecar_name in sidecars:
+            subprocess.run(
+                ["docker", "rm", "--force", sidecar_name], check=False, capture_output=True
+            )
+        if network_args:
+            subprocess.run(["docker", "network", "rm", container], check=False, capture_output=True)
 
+
+def _run_server(
+    backend: Backend,
+    image: str,
+    container: str,
+    env_args: list[str],
+    certificate: Path | None,
+    pytest_args: list[str],
+    startup_timeout: float,
+) -> int:
     print(f"Starting {image} as {container}", flush=True)
     _docker(
         "run",
@@ -234,7 +357,7 @@ def _run(
         port = _host_port(container, backend.container_port)
         # "localhost", the name the run's certificate is made for.
         address = f"https://localhost:{port}" if certificate else f"http://127.0.0.1:{port}"
-        _wait_healthy(address + backend.health_path, args.startup_timeout, certificate)
+        _wait_healthy(address + backend.health_path, startup_timeout, certificate)
         print(f"{image} is up at {address}", flush=True)
 
         test_env = {

@@ -11,6 +11,7 @@ from pathlib import Path
 
 SOURCES = {
     "bitwarden_fuzzer": "hegemony_secret_bitwarden._bw,hegemony_secret_bitwarden.backend",
+    "infisical_fuzzer": "hegemony_secret_infisical._client,hegemony_secret_infisical._mapping,hegemony_secret_infisical.backend",
     "onepassword_fuzzer": "hegemony_secret_1password.connect_client,hegemony_secret_1password.service_account_client",
     "vault_inputs_fuzzer": "hegemony_secret_vault.vault_client",
     "vault_path_fuzzer": "hegemony_secret_vault.vault_client",
@@ -30,6 +31,24 @@ SEEDS = {
         "http://vault.example.com",
         "https://vault.example.com/?q#f",
         "9" * 5000 + ".1.1",
+    ],
+    # Raw bytes for FuzzedDataProvider: a path, a folder name, a value, a key, a URL,
+    # an error body.
+    "infisical_fuzzer": [
+        "orgs/acme/secrets/router.example-2",
+        "legacy store/core switch",
+        "x--router_2eexample-2/x--/x--_2e",
+        "a//b/../c",
+        "\u017elu\u0165/\U0001f40e",
+        "  leading and trailing  ",
+        'hegemony-json:"x"',
+        "two newlines\n\n",
+        "a:b/c",
+        "https://user:pw@infisical.example.com",
+        "http://infisical.example.com",
+        '{"statusCode": 422, "message": [{"code": "custom"}]}',
+        "x--" * 200,
+        "[" * 5000,
     ],
     "onepassword_fuzzer": [
         "vault/item",
