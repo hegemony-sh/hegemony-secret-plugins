@@ -173,6 +173,11 @@ class InfisicalConfig:
     timeout: int = DEFAULT_TIMEOUT_SECONDS
     allow_insecure_http: bool = False
 
+    def __post_init__(self) -> None:
+        # from_dict checks this too; repeat it for a config built directly, so an
+        # http:// address never carries credentials without the explicit opt-in.
+        _check_site_url(self.site_url, self.allow_insecure_http)
+
     def __repr__(self) -> str:
         # The dataclass default would print the client secret.
         return (
@@ -281,7 +286,7 @@ class InfisicalBackend:
         return f"InfisicalBackend({self._config!r})"
 
     def close(self) -> None:
-        """Close the HTTP connections. The next call opens them again."""
+        """Close the HTTP connections. The backend cannot be used after this."""
         self._client.close()
 
     # --- requests ---------------------------------------------------------------
@@ -415,15 +420,19 @@ class InfisicalBackend:
                 if entry is None:
                     folder = parent
                     continue
-                if entry.get("description") != FOLDER_DESCRIPTION:
+                folder_id = entry.get("id")
+                if entry.get("description") != FOLDER_DESCRIPTION or not (
+                    isinstance(folder_id, str) and folder_id
+                ):
                     return
                 if self._list_folders(folder) or self._list_secrets(folder, values=False):
                     return
-                # A 404: someone else deleted it meanwhile.
+                # Delete by id, not name: a folder someone else made under the same
+                # name meanwhile is not the one checked. A 404: it is gone already.
                 with contextlib.suppress(InfisicalNotFoundError):
                     self._client.request(
                         "DELETE",
-                        f"{_FOLDERS_PATH}/{quote(name, safe='')}",
+                        f"{_FOLDERS_PATH}/{quote(folder_id, safe='')}",
                         json={**self._scope(), "path": parent, "forceDelete": False},
                         what=f"delete the empty folder {folder}",
                     )
@@ -577,6 +586,6 @@ class InfisicalBackend:
         """
         self._client.login()
         self._check_environment()
-        # Proves the identity may list secrets under base_path (a missing base_path
-        # is fine: the first write creates it).
+        # Proves the identity may list secrets under base_path. A missing base_path
+        # passes without that proof: the first write creates it.
         self._list_secrets(self._config.base_path, values=False)

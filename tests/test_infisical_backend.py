@@ -61,6 +61,16 @@ def _js_trim(value: str) -> str:
     return infisical_stored_value(value)
 
 
+# JavaScript's String.prototype.trim, written out apart from the plugin's own copy:
+# WhiteSpace (with every Zs character) and LineTerminator. Not U+0085, which
+# Python's str.strip also removes.
+_JS_TRIMMED = "\t\n\v\f\r \u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff"
+
+
+def _js_key_trim(key: str) -> str:
+    return key.strip(_JS_TRIMMED)
+
+
 def _error(status: int, message: str, error: str) -> httpx.Response:
     return httpx.Response(status, json={"statusCode": status, "message": message, "error": error})
 
@@ -82,8 +92,17 @@ class FakeInfisical:
         self.forbidden_paths: set[str] = set()
         # (method, path) -> responses to give before answering normally.
         self.scripted: dict[tuple[str, str], list[httpx.Response]] = {}
+        # Folder path -> id; a folder made again under the same path gets a new id.
+        self._folder_ids: dict[str, str] = {}
+        self._next_folder_id = 0
 
     # --- helpers ---
+
+    def folder_id(self, path: str) -> str:
+        if path not in self._folder_ids:
+            self._next_folder_id += 1
+            self._folder_ids[path] = f"fid-{self._next_folder_id}"
+        return self._folder_ids[path]
 
     def add_folder(self, path: str, description: str | None = None) -> None:
         parts = [p for p in path.split("/") if p]
@@ -192,7 +211,7 @@ class FakeInfisical:
             json={
                 "folders": [
                     {
-                        "id": f"id-{p}",
+                        "id": self.folder_id(p),
                         "name": p.rsplit("/", 1)[1],
                         "description": self.folders[p],
                         "relativePath": p[len(prefix) :],
@@ -214,16 +233,25 @@ class FakeInfisical:
         self.folders[full] = scope.get("description")
         return httpx.Response(200, json={"folder": {"name": name, "path": full}})
 
-    def delete_folder(self, name: str, scope: dict[str, Any]) -> httpx.Response:
+    def delete_folder(self, id_or_name: str, scope: dict[str, Any]) -> httpx.Response:
+        # Like Infisical: an id names one folder, a name whatever holds it now.
         parent = scope["path"]
-        full = f"/{name}" if parent == "/" else f"{parent}/{name}"
-        if full not in self.folders:
+        full: str | None
+        if id_or_name.startswith("fid-"):
+            full = next((p for p, i in self._folder_ids.items() if i == id_or_name), None)
+            if full is not None and (full.rsplit("/", 1)[0] or "/") != parent:
+                full = None
+        else:
+            full = f"/{id_or_name}" if parent == "/" else f"{parent}/{id_or_name}"
+        name = full.rsplit("/", 1)[1] if full else id_or_name
+        if full is None or full not in self.folders:
             return _error(404, f"Folder with ID '{name}' not found", "NotFound")
         if not scope.get("forceDelete") and (self.secrets.get(full) or self._children(full)):
             return _error(400, f'Cannot delete folder "{name}": it contains resources', "x")
         for path in [p for p in self.folders if p == full or p.startswith(full + "/")]:
             del self.folders[path]
             self.secrets.pop(path, None)
+            self._folder_ids.pop(path, None)
         return httpx.Response(200, json={"folder": {"name": name}})
 
     def list_secrets(self, scope: dict[str, Any]) -> httpx.Response:
@@ -274,7 +302,7 @@ class FakeInfisical:
             if secret["secretKey"] in current:
                 return _error(400, f"Secret already exists: '{secret['secretKey']}'", "x")
         for secret in scope["secrets"]:
-            current[secret["secretKey"].strip()] = _js_trim(secret["secretValue"])
+            current[_js_key_trim(secret["secretKey"])] = _js_trim(secret["secretValue"])
         return httpx.Response(200, json={"secrets": []})
 
     def update_secrets(self, scope: dict[str, Any]) -> httpx.Response:
@@ -744,7 +772,8 @@ def test_delete_tolerates_a_concurrent_delete(server, backend):
 
 def test_a_folder_that_cannot_be_pruned_only_warns(server, backend, caplog):
     backend.write("orgs/gone", {"password": "x"})
-    server.scripted[("DELETE", "/api/v2/folders/gone")] = [
+    gone = server.folder_id("/hegemony/orgs/gone")
+    server.scripted[("DELETE", f"/api/v2/folders/{gone}")] = [
         _error(403, "You are not allowed to delete on secretFolders", "PermissionDenied")
     ]
     backend.delete("orgs/gone")
@@ -999,3 +1028,104 @@ def test_scrub_masks_every_secret_and_shortens():
     assert "secret-1" not in text
     assert text.endswith("...")
     assert len(text) == 300
+
+
+# --- review fixes: token masking, direct config, odd lifetimes, key length, pruning ---
+
+
+def test_an_error_masks_the_token_its_request_carried_after_a_renewal(server):
+    holder: dict[str, InfisicalBackend] = {}
+    first = True
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        nonlocal first
+        if request.url.path == "/api/v4/secrets" and first:
+            first = False
+            used = request.headers["Authorization"].removeprefix("Bearer ")
+            # Another thread renews the token while this request is out.
+            holder["backend"]._client.login()
+            return _error(500, f"internal error for token {used}", "InternalServerError")
+        return server.handle(request)
+
+    backend = InfisicalBackend(
+        InfisicalConfig.from_dict(CONFIG),
+        transport=httpx.MockTransport(handle),
+        sleep=lambda _seconds: None,
+    )
+    holder["backend"] = backend
+    with pytest.raises(InfisicalError) as caught:
+        backend.read("db")
+    assert "tok-1" not in str(caught.value)
+    assert "***" in str(caught.value)
+
+
+def test_a_config_built_directly_refuses_http_without_the_opt_in():
+    def build(allow: bool) -> InfisicalConfig:
+        return InfisicalConfig(
+            site_url="http://infisical.internal",
+            client_id=CLIENT_ID,
+            client_secret=CLIENT_SECRET,
+            project_id=PROJECT,
+            environment="prod",
+            allow_insecure_http=allow,
+        )
+
+    with pytest.raises(ValueError, match="not HTTPS"):
+        build(False)
+    assert build(True).site_url == "http://infisical.internal"
+
+
+@pytest.mark.parametrize("expires_in", [10**400, True, "3600"])
+def test_a_token_lifetime_that_is_no_usable_number_keeps_the_token(server, backend, expires_in):
+    server.expires_in = expires_in
+    server.put("/hegemony/db", password="x")
+
+    assert backend.read("db") == {"password": "x"}
+    assert backend.read("db") == {"password": "x"}
+    assert server.logins == 1
+
+
+def test_key_length_counts_utf16_code_units_as_infisical_does():
+    assert check_secret_name("k" * 500) == "k" * 500
+    with pytest.raises(ValueError, match="UTF-16"):
+        check_secret_name("k" * 499 + "\U0001f600")
+
+
+def test_pruning_deletes_the_folder_by_its_id(server, backend):
+    backend.write("orgs/gone", {"password": "x"})
+    gone = server.folder_id("/hegemony/orgs/gone")
+
+    backend.delete("orgs/gone")
+
+    assert server.count("DELETE", f"/api/v2/folders/{gone}") == 1
+    assert "/hegemony/orgs/gone" not in server.folders
+
+
+def test_pruning_spares_a_folder_made_again_under_the_same_name(server, backend):
+    backend.write("orgs/gone", {"password": "x"})
+    real_list = server.list_secrets
+
+    def list_then_replace(scope: dict[str, Any]) -> httpx.Response:
+        response = real_list(scope)
+        if scope["secretPath"] == "/hegemony/orgs/gone" and not server.secrets.get(
+            "/hegemony/orgs/gone"
+        ):
+            # Between the emptiness check and the delete, someone replaces the
+            # folder with an empty one of their own under the same name.
+            del server.folders["/hegemony/orgs/gone"]
+            server._folder_ids.pop("/hegemony/orgs/gone")
+            server.add_folder("/hegemony/orgs/gone", "made by hand")
+        return response
+
+    server.list_secrets = list_then_replace  # type: ignore[method-assign]
+    backend.delete("orgs/gone")
+
+    assert server.folders["/hegemony/orgs/gone"] == "made by hand"
+
+
+def test_the_fake_trims_keys_like_javascript():
+    assert _js_key_trim("key\x85") == "key\x85"
+    assert _js_key_trim("　key ") == "key"
+    with pytest.raises(ValueError, match="surrounding whitespace"):
+        check_secret_name(" key")
+    assert check_secret_name("key\x85") == "key\x85"

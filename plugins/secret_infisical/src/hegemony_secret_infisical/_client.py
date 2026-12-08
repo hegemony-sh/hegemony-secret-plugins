@@ -137,6 +137,17 @@ def retry_after(response: httpx.Response) -> float:
     return min(max(seconds, 0.5), MAX_RETRY_AFTER_SECONDS)
 
 
+def _token_lifetime(expires_in: Any) -> float:
+    """Seconds a token is said to live, or 0.0 when the answer gives no usable number."""
+    if isinstance(expires_in, bool) or not isinstance(expires_in, (int, float)):
+        return 0.0
+    try:
+        return float(expires_in)
+    except OverflowError:
+        # An integer too large for a float: no usable lifetime either.
+        return 0.0
+
+
 class InfisicalClient:
     """Authenticated JSON requests to one Infisical instance.
 
@@ -185,7 +196,10 @@ class InfisicalClient:
         return f"InfisicalClient(site_url={self._site_url!r}, <credentials redacted>)"
 
     def close(self) -> None:
-        """Close the connection pool and forget the access token."""
+        """Close the connection pool and forget the access token.
+
+        The client cannot be used after this: make a new one.
+        """
         with self._lock:
             self._token = None
         self._http.close()
@@ -193,6 +207,8 @@ class InfisicalClient:
     # --- auth -----------------------------------------------------------------
 
     def _secrets(self, extra: Iterable[str] = ()) -> list[str]:
+        # The token held now, and (in ``extra``) the one a failed request carried:
+        # another thread may have renewed it since that request went out.
         return [self._client_secret, self._token or "", *extra]
 
     def _login(self) -> str:
@@ -216,9 +232,8 @@ class InfisicalClient:
         token = body.get("accessToken")
         if not isinstance(token, str) or not token:
             raise InfisicalAuthError("Infisical's Universal Auth login returned no access token")
-        expires_in = body.get("expiresIn")
-        lifetime = float(expires_in) if isinstance(expires_in, (int, float)) else 0.0
-        if lifetime > 0:
+        lifetime = _token_lifetime(body.get("expiresIn"))
+        if lifetime > 0 and math.isfinite(lifetime):
             margin = min(TOKEN_RENEW_MARGIN_SECONDS, lifetime / 2)
             self._token_renew_at = time.monotonic() + lifetime - margin
         else:
@@ -298,12 +313,16 @@ class InfisicalClient:
             InfisicalNotFoundError: HTTP 404.
             InfisicalError: Any other failure.
         """
-        sent = list(sent_values)
+        values = list(sent_values)
         token = self._current_token()
+        # Mask the token this request carries, whatever the client holds by the time
+        # an error is formatted.
+        sent = [*values, token]
         response = self._send(method, path, params=params, json=json, token=token, sent_values=sent)
         if token_rejected(response):
             logger.info("Infisical refused the access token; logging in again")
             token = self._current_token(refresh=True)
+            sent = [*values, token]
             response = self._send(
                 method, path, params=params, json=json, token=token, sent_values=sent
             )

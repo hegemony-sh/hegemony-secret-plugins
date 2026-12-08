@@ -25,8 +25,9 @@ Two targets, chosen by the environment:
 from __future__ import annotations
 
 import os
+import time
 import uuid
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from typing import Any
 
@@ -45,6 +46,9 @@ CLOUD_VARS = (
 CLOUD = bool(CLOUD_URL) and all(os.environ.get(name) for name in CLOUD_VARS)
 BASE_PATH = "/hegemony-it"
 RUN_PREFIX = "hegemony-it-"
+# A cloud run's folder is named RUN_PREFIX + start time + random part. One older
+# than this is a run that died before its cleanup; a younger one may still run.
+STALE_AFTER_SECONDS = 6 * 3600
 
 pytestmark = [
     pytest.mark.integration,
@@ -217,14 +221,23 @@ def _cloud_site() -> Site:
     )
 
 
-def _delete_tree(backend: Any, root: str, prefix: str = "") -> None:
-    """Delete every secret under ``root`` whose top folder starts with ``prefix``."""
+def _is_stale_run(name: str) -> bool:
+    """Whether ``name`` is the folder of a run that started long ago."""
+    if not name.startswith(RUN_PREFIX):
+        return False
+    started, _, _ = name.removeprefix(RUN_PREFIX).partition("-")
+    # A name without a start time is from before runs recorded one: stale too.
+    return not started.isdigit() or time.time() - int(started) > STALE_AFTER_SECONDS
+
+
+def _delete_tree(backend: Any, root: str, keep: Callable[[str], bool]) -> None:
+    """Delete every secret under ``root``, except below top folders ``keep`` accepts."""
     pending = [root]
     while pending:
         path = pending.pop()
         for entry in backend.list(path):
             name = entry.rstrip("/")
-            if path == root and not name.startswith(prefix):
+            if path == root and keep(name):
                 continue
             child = f"{path}/{name}" if path else name
             if entry.endswith("/"):
@@ -242,17 +255,18 @@ def site() -> Site:
 def backend(site: Site) -> Iterator[Any]:
     backend = _backend(site.config())
     if not LOCAL_ADDR:
-        # The cloud project outlives a run: clear what earlier runs left behind.
-        _delete_tree(backend, "", RUN_PREFIX)
+        # The cloud project outlives a run: clear what runs that died left behind,
+        # but not what another run still going (a developer's, say) is using.
+        _delete_tree(backend, "", lambda name: not _is_stale_run(name))
     yield backend
     backend.close()
 
 
 @pytest.fixture(scope="module")
 def run_prefix(backend: Any) -> Iterator[str]:
-    prefix = f"{RUN_PREFIX}{uuid.uuid4().hex[:8]}"
+    prefix = f"{RUN_PREFIX}{int(time.time())}-{uuid.uuid4().hex[:8]}"
     yield prefix
-    _delete_tree(backend, "", prefix)
+    _delete_tree(backend, "", lambda name: name != prefix)
 
 
 @pytest.fixture

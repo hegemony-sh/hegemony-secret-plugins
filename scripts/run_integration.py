@@ -175,10 +175,16 @@ def _host_port(container: str, container_port: int) -> int:
 
 def _wait_ready(container: str, command: tuple[str, ...], timeout_s: float) -> None:
     deadline = time.monotonic() + timeout_s
-    while time.monotonic() < deadline:
-        result = subprocess.run(
-            ["docker", "exec", container, *command], check=False, capture_output=True
-        )
+    while (remaining := deadline - time.monotonic()) > 0:
+        try:
+            result = subprocess.run(
+                ["docker", "exec", container, *command],
+                check=False,
+                capture_output=True,
+                timeout=remaining,
+            )
+        except subprocess.TimeoutExpired:
+            break
         if result.returncode == 0:
             return
         time.sleep(1)
@@ -282,7 +288,9 @@ def _run(
     args: argparse.Namespace,
 ) -> int:
     container = f"hegemony-it-{name}-{uuid.uuid4().hex[:8]}"
-    startup_timeout = args.startup_timeout or backend.startup_timeout
+    startup_timeout = (
+        backend.startup_timeout if args.startup_timeout is None else args.startup_timeout
+    )
     sidecars: list[str] = []
     network_args: list[str] = []
     if backend.sidecars:

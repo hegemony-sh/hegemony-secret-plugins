@@ -21,7 +21,8 @@ It works with Infisical Cloud (`https://app.infisical.com`, or
 Infisical's REST API directly with [`httpx`](https://www.python-httpx.org/); it
 needs no Infisical SDK or CLI. CI tests it against self-hosted Infisical
 v0.165, v0.166 and v0.167 on every change, and against Infisical Cloud every
-night.
+night once a Cloud account is configured for CI (without one, that job skips its
+tests and says so).
 
 ## How it works
 
@@ -72,12 +73,12 @@ A reference path names a **folder** under `base_path`. The secret is the mapping
 of the names of the secrets in that folder to their values:
 
 ```text
-{{ secret('infisical://orgs/acme/router/password') }}
+{{ secret('infisical://orgs/acme/secrets/router/password') }}
 ```
 
 The portion after `scheme://` splits on the last `/`: everything before it,
-`orgs/acme/router`, is the `path` passed to `read(path)`, here the folder
-`<base_path>/orgs/acme/router`, and `password` is the name of a secret in it.
+`orgs/acme/secrets/router`, is the `path` passed to `read(path)`, here the folder
+`<base_path>/orgs/acme/secrets/router`, and `password` is the name of a secret in it.
 Secrets in folders below it are not part of it.
 
 **Folder names.** Infisical allows only letters, digits, `-` and `_` in a folder
@@ -85,7 +86,9 @@ name (at most 255 characters, at most 20 levels deep). A path segment that fits
 is used as it is. Any other segment, for example `router.example` or
 `legacy store`, is stored as `x--` followed by the segment with each other
 character written as `_` and the two-digit hex code of each of its UTF-8 bytes:
-`x--router_2eexample`, `x--legacy_20store`. The plugin decodes these names again
+`x--router_2eexample`, `x--legacy_20store`. A segment that already reads like
+such an encoded name is encoded too, so it cannot be taken for one:
+`x--router_2eexample` is stored as `x--x--router_5f2eexample`. The plugin decodes these names again
 when it lists folders, so Hegemony shows the original names; in the Infisical
 UI you see the encoded ones. Every Infisical folder name maps back to exactly
 one path segment, so folders created in Infisical are all reachable. A segment
@@ -95,7 +98,9 @@ is refused with `ValueError`.
 **Secret names.** Infisical trims secret names and refuses `:`, `/` and names
 over 500 characters. A key that breaks these rules, or has surrounding
 whitespace, makes `write` raise `ValueError` before anything is written; keys
-are never renamed. Hegemony's own keys (identifiers) always fit.
+are never renamed. Length counts as Infisical counts it, in UTF-16 code units
+(a character outside the Basic Multilingual Plane, such as most emoji, counts as
+two). Hegemony's own keys (identifiers) always fit.
 
 **Values.** Infisical trims surrounding whitespace off values, keeping one
 trailing newline. A value that would not survive that (`"  padded  "`,
@@ -132,7 +137,16 @@ and without imported secrets, so `${OTHER}` reads back as the literal
   listed both ways), with encoded names decoded. Empty folders are left out.
   The platform's discovery walk works on it unchanged.
 - `test` logs in afresh, checks that the project and environment exist and that
-  the identity may list secrets in `base_path`.
+  the identity may list secrets in `base_path`. While `base_path` does not exist
+  yet, `test` passes without that last check, so it does not prove the identity
+  may list there; the first `write` creates the folder and shows it.
+
+A `write` lists the folder and then sends the creates, updates and deletes it
+needs, as separate requests; Infisical offers no way to make them depend on the
+folder being unchanged since the listing. Two writes to the **same** path at the
+same time can therefore leave keys from both, or make one of them fail. Hegemony writes a given secret from one place at a time, so this
+does not arise in normal use; do not point two Hegemony installations at the
+same `base_path`.
 
 If a [change policy](https://infisical.com/docs/documentation/platform/pr-workflows)
 covers the path, Infisical holds changes for approval instead of applying them;

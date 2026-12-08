@@ -242,8 +242,12 @@ def check_secret_name(name: object) -> str:
         raise ValueError(f"Infisical secret key {name!r} contains ':' or '/'")
     if _CONTROL_CHAR_RE.search(name):
         raise ValueError(f"Infisical secret key {name!r} contains a control character")
-    if len(name) > MAX_SECRET_NAME_LENGTH:
-        raise ValueError(f"Infisical secret key is longer than {MAX_SECRET_NAME_LENGTH} characters")
+    # Infisical counts JavaScript string length: UTF-16 code units.
+    if len(name.encode("utf-16-le")) // 2 > MAX_SECRET_NAME_LENGTH:
+        raise ValueError(
+            f"Infisical secret key is longer than {MAX_SECRET_NAME_LENGTH} characters "
+            "(counted as UTF-16 code units, as Infisical counts them)"
+        )
     return name
 
 
