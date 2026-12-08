@@ -551,6 +551,10 @@ def test_list(backend: BitwardenSmBackend, fake: FakeBws):
     # Keys no path can reach, segment by segment, are not listed.
     fake.add_secret("a//b", "x")
     fake.add_secret("trailing/", "x")
+    fake.add_secret("dots/../db", "x")
+    fake.add_secret(".", "x")
+    fake.add_secret("/leading", "x")
+    fake.add_secret("ctrl/\x07bell", "x")
 
     assert backend.list() == ["orgs/", "shared"]
     assert backend.list("orgs") == ["acme/", "globex/"]
@@ -558,6 +562,8 @@ def test_list(backend: BitwardenSmBackend, fake: FakeBws):
     assert backend.list("orgs/nobody") == []
     assert backend.list("a//b") == []
     assert backend.list("../x") == []
+    assert backend.list("dots") == []
+    assert backend.list("ctrl") == []
 
 
 def test_too_large_data_is_refused_before_the_cli_runs(backend: BitwardenSmBackend, fake: FakeBws):

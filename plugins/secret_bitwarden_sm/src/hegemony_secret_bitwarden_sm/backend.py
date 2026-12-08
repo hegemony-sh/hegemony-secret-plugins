@@ -138,6 +138,19 @@ def check_access_token(access_token: str) -> str:
     return access_token
 
 
+def _is_path(relative: str) -> bool:
+    """Whether a key (below ``base_path``) is one a Hegemony path can name.
+
+    A key made elsewhere may hold a ``.`` or ``..`` segment, a control character
+    or a leading ``/``; listing it would offer an entry that reads and lists
+    nothing, so it is left out, like a key with an empty segment.
+    """
+    try:
+        return _mapping.folder_key("", relative) == relative
+    except ValueError:
+        return False
+
+
 @dataclass(frozen=True, repr=False)
 class BitwardenSmConfig:
     """Configuration for a Bitwarden Secrets Manager backend.
@@ -402,6 +415,7 @@ class BitwardenSmBackend:
             relative
             for secret in self._secrets()
             if (relative := _mapping.relative_key(self._config.base_path, secret.key))
+            and _is_path(relative)
         )
         entries = folder_children(keys, folder)
         return sorted(e for e in entries if e.endswith("/")) + sorted(
