@@ -1,3 +1,15 @@
+## [0.7.0](https://github.com/hegemony-sh/hegemony-secret-plugins/compare/v0.6.0...v0.7.0) (2026-12-08)
+
+### Features
+
+* **infisical:** add an Infisical secret backend ([7c2410a](https://github.com/hegemony-sh/hegemony-secret-plugins/commit/7c2410a182b2c04b60da3e5e9292c0be6f2aa481))
+
+### Bug Fixes
+
+* **infisical:** mask escaped secrets and keep slash folder names literal ([dd0d60b](https://github.com/hegemony-sh/hegemony-secret-plugins/commit/dd0d60ba83f063d4ea53a99123a61086448782fb))
+* **infisical:** mask the token a request used and check http on direct config ([a3c6454](https://github.com/hegemony-sh/hegemony-secret-plugins/commit/a3c64543d12ce1cd38b4b5a0dc1da98fb3ac9c3b))
+* **infisical:** treat a too-deeply nested body as not JSON ([6ab597f](https://github.com/hegemony-sh/hegemony-secret-plugins/commit/6ab597fa0a38ee247e73830d565d12478a2ccce5))
+
 ## [0.6.0](https://github.com/hegemony-sh/hegemony-secret-plugins/compare/v0.5.1...v0.6.0) (2026-12-08)
 
 ### Features
