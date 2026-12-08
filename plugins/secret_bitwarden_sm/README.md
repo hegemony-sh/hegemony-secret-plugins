@@ -257,9 +257,15 @@ OpenBao) or from the environment with `{{ env('...') }}`.
 
 Failures raise `BitwardenSmError` or one of its subclasses:
 `BitwardenSmAuthError` (the token is refused), `BitwardenSmPermissionError`
-(the machine account may not do this) and `BitwardenSmNotFoundError` (Bitwarden
+(the machine account may not do this), `BitwardenSmNotFoundError` (Bitwarden
 answered "not found", which it also does when the account may not see the
-project or may only read it). Messages carry `bws`'s own error text with the
+project or may only read it) and `BitwardenSmRateLimitError` (see below).
+
+Bitwarden's servers limit how many requests a client may send, and every
+operation lists the project. A command the limit turns away (`429 Too Many
+Requests ... Try again in 1m`) changed nothing, so the plugin waits what the
+server asks, at most 60 s, and sends it again, twice at most. If the limit
+still holds, the operation fails with `BitwardenSmRateLimitError`. Messages carry `bws`'s own error text with the
 token masked, except for a failed create or edit: those carry only the HTTP
 status or exit status, since the command line held the secret's value. Malformed
 paths, too-large data, duplicate keys and secrets not written by Hegemony raise

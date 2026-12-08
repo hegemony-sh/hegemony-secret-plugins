@@ -31,6 +31,7 @@ import shutil
 import subprocess
 import tempfile
 import threading
+import time
 import weakref
 from collections.abc import Iterable, Sequence
 from pathlib import Path
@@ -57,6 +58,18 @@ _AUTH_PATTERN = re.compile(
     r"invalid identifier|base64",
     re.IGNORECASE,
 )
+# Bitwarden's rate limiter answers "[429 Too Many Requests] ... Try again in 1m."
+# It turns a request away before the server acts on it, so a command it stops
+# changed nothing and is sent again: this often, waiting what the server asks.
+MAX_RATE_LIMIT_RETRIES = 2
+MAX_RETRY_AFTER_SECONDS = 60.0
+# Only the forms the CLI reports an HTTP status in, so that an argument it echoes
+# back ("unexpected argument '429'") is not taken for one.
+# The rate-limit wait, by itself so tests can replace it without touching the
+# time.sleep that subprocess may use while it waits for bws.
+_sleep = time.sleep
+_RATE_LIMIT_PATTERN = re.compile(r"\[429 Too Many Requests\]|status code 429\b", re.IGNORECASE)
+_RETRY_AFTER_PATTERN = re.compile(r"try again in (\d+(?:\.\d+)?)\s*(ms|s|m|h)?\b", re.IGNORECASE)
 _PERMISSION_PATTERN = re.compile(r"status code 403|access denied|forbidden", re.IGNORECASE)
 _NOT_FOUND_PATTERN = re.compile(r"status code 404|not found", re.IGNORECASE)
 
@@ -71,6 +84,10 @@ class BitwardenSmAuthError(BitwardenSmError):
 
 class BitwardenSmPermissionError(BitwardenSmError):
     """The machine account may not do this."""
+
+
+class BitwardenSmRateLimitError(BitwardenSmError):
+    """The server kept turning requests away for sending too many."""
 
 
 class BitwardenSmNotFoundError(BitwardenSmError):
@@ -123,6 +140,8 @@ def error_message(stderr: str) -> str:
 
 def classify(message: str) -> type[BitwardenSmError]:
     """The error class for a CLI error message."""
+    if _RATE_LIMIT_PATTERN.search(message):
+        return BitwardenSmRateLimitError
     if _AUTH_PATTERN.search(message):
         return BitwardenSmAuthError
     if _PERMISSION_PATTERN.search(message):
@@ -130,6 +149,15 @@ def classify(message: str) -> type[BitwardenSmError]:
     if _NOT_FOUND_PATTERN.search(message):
         return BitwardenSmNotFoundError
     return BitwardenSmError
+
+
+def retry_after(message: str) -> float:
+    """Seconds a rate-limit answer asks to wait, within ``[1, MAX_RETRY_AFTER_SECONDS]``."""
+    found = _RETRY_AFTER_PATTERN.search(message)
+    if not found:
+        return 5.0
+    unit = {"ms": 0.001, "s": 1.0, "m": 60.0, "h": 3600.0}[(found.group(2) or "s").lower()]
+    return min(max(float(found.group(1)) * unit, 1.0), MAX_RETRY_AFTER_SECONDS)
 
 
 def _toml_string(text: str) -> str:
@@ -156,6 +184,14 @@ def _toml_string(text: str) -> str:
             out.append(f"\\U{code:08X}")
     out.append('"')
     return "".join(out)
+
+
+class _RateLimited(Exception):
+    """A command the rate limiter turned away; ``wait`` is how long it asked for."""
+
+    def __init__(self, wait: float) -> None:
+        super().__init__(wait)
+        self.wait = wait
 
 
 def _cleanup(state: dict[str, Any]) -> None:
@@ -265,12 +301,25 @@ class Bws:
             BitwardenSmError: Or a subclass, if the CLI is missing, times out,
                 exits with an error or prints no JSON.
         """
-        return self._run(
-            ["--output", "json", "--color", "no", *args],
-            name=name,
-            parse=parse,
-            sensitive=sensitive,
-        )
+        for attempt in range(MAX_RATE_LIMIT_RETRIES + 1):
+            try:
+                return self._run(
+                    ["--output", "json", "--color", "no", *args],
+                    name=name,
+                    parse=parse,
+                    sensitive=sensitive,
+                )
+            except _RateLimited as limited:
+                if attempt == MAX_RATE_LIMIT_RETRIES:
+                    raise BitwardenSmRateLimitError(
+                        f"bws {name} failed: the server is rate limiting this machine "
+                        "account; try again later"
+                    ) from None
+                logger.info(
+                    "Bitwarden Secrets Manager rate limit hit; retrying in %.0f s", limited.wait
+                )
+                _sleep(limited.wait)
+        raise AssertionError("unreachable")  # pragma: no cover
 
     def _run(
         self,
@@ -309,6 +358,8 @@ class Bws:
         if completed.returncode != 0:
             message = error_message(completed.stderr or "")
             kind = classify(message)
+            if kind is BitwardenSmRateLimitError:
+                raise _RateLimited(retry_after(message))
             if sensitive:
                 # The CLI may echo an argument it rejects: report only what kind
                 # of failure it was, and the HTTP status if there is one.

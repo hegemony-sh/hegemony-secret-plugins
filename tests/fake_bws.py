@@ -159,6 +159,20 @@ def main() -> None:
     )
     if not state_dir or not os.path.isdir(state_dir):
         _fail("No such file or directory (os error 2)")
+    # Bitwarden's rate limiter, before the server acts on anything; for every
+    # command, or only the one named in rate_limited_command ("secret create").
+    limited_command = state.get("rate_limited_command", "")
+    if state.get("rate_limited", 0) > 0 and (
+        not limited_command or " ".join(args[:2]) == limited_command
+    ):
+        state["rate_limited"] -= 1
+        save()
+        _fail(
+            "Received error message from server: [429 Too Many Requests] "
+            '{"object":"error","message":"Slow down! Too many requests. Try again in 1m.",'
+            '"validationErrors":null,"exceptionMessage":null,"exceptionStackTrace":null,'
+            '"innerExceptionMessage":null}'
+        )
     if token != state["token"] or mode == "unauthorized":
         _fail("Error parsing Identity response: invalid_client")
     if mode == "forbidden":
