@@ -420,12 +420,18 @@ def test_a_login_that_may_update_but_not_read_still_writes(
 
 @pytest.mark.parametrize("status", [200, 500])
 def test_a_listing_nested_too_deeply_is_an_error_not_a_crash(
-    server: FakeConjur, backend: ConjurBackend, status: int
+    server: FakeConjur,
+    backend: ConjurBackend,
+    status: int,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    deep = b"[" * 100_000 + b"]" * 100_000
-    server.fail_with["/resources/"] = httpx.Response(
-        status, content=deep, headers={"Content-Type": "application/json"}
-    )
+    # Whether a given depth overflows depends on the machine's stack, so the
+    # decoder is made to fail the way it does when it runs out.
+    def too_deep(self: httpx.Response, **kwargs: Any) -> Any:
+        raise RecursionError("maximum recursion depth exceeded while decoding a JSON array")
+
+    server.fail_with["/resources/"] = httpx.Response(status, content=b"[[[]]]")
+    monkeypatch.setattr(httpx.Response, "json", too_deep)
     with pytest.raises(ConjurError):
         backend.list("")
 
