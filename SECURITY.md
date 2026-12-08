@@ -9,9 +9,10 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 This repository holds the Hegemony secret-backend SDK and plugins
 (`hegemony-secret-sdk`, `hegemony-secret-vault`, `hegemony-secret-1password`,
-`hegemony-secret-bitwarden`, `hegemony-secret-infisical`). They handle the
-credentials Hegemony uses to reach HashiCorp Vault, OpenBao, 1Password,
-Bitwarden and Infisical, so a vulnerability here can expose secrets.
+`hegemony-secret-bitwarden`, `hegemony-secret-conjur`,
+`hegemony-secret-infisical`). They handle the credentials Hegemony uses to reach
+HashiCorp Vault, OpenBao, 1Password, Bitwarden, CyberArk Conjur and Infisical, so
+a vulnerability here can expose secrets.
 
 Security reports are handled privately. Please do not open a public GitHub issue
 for vulnerabilities, suspected vulnerabilities, leaked secrets, or exploit
@@ -33,7 +34,7 @@ Please include as much detail as you can safely share:
 
 - Affected package (`hegemony-secret-sdk`, `hegemony-secret-vault`,
   `hegemony-secret-1password`, `hegemony-secret-bitwarden` or
-  `hegemony-secret-infisical`) and version.
+  `hegemony-secret-conjur`, `hegemony-secret-infisical`) and version.
 - Backend type and the relevant configuration, with every credential removed.
 - Impact and attack scenario.
 - Reproduction steps or proof-of-concept details.
@@ -52,6 +53,9 @@ keys, master passwords, client secrets, private keys or customer data. Use place
 - The way `hegemony-secret-bitwarden` runs the Bitwarden CLI, for example its
   credentials or session key reaching a log line, an error message or another
   local user, or its local API being reachable by anyone but the plugin.
+- The policy `hegemony-secret-conjur` loads into Conjur, for example a secret
+  path or key that declares or deletes a record outside the configured policy
+  branch.
 - The release pipeline of these packages: the published wheels and sdists on
   the GitHub Releases and on PyPI, their `SHA256SUMS` and their provenance and
   PyPI attestations.
@@ -59,7 +63,7 @@ keys, master passwords, client secrets, private keys or customer data. Use place
 Vulnerabilities in the Hegemony platform itself belong to the platform's
 [security policy](https://github.com/hegemony-sh/hegemony/blob/HEAD/SECURITY.md).
 Vulnerabilities in HashiCorp Vault, OpenBao, 1Password, Bitwarden, Vaultwarden,
-Infisical or in the client software these packages use (`hvac`,
+CyberArk Conjur, Infisical or in the client software these packages use (`hvac`,
 `onepasswordconnectsdk`, `onepassword-sdk`, the Bitwarden CLI, `httpx`)
 should be reported to their own projects; tell us as well if the way these
 packages use them makes the problem worse.

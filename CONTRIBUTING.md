@@ -61,9 +61,9 @@ Licensing questions: [contact@hegemony.sh](mailto:contact@hegemony.sh).
 
 You need Python 3.11 or newer (CI runs 3.14, the version the Hegemony images run) and [uv](https://docs.astral.sh/uv/);
 [Task](https://taskfile.dev/) is optional. You do not need a checkout of the
-Hegemony platform, and no Vault, OpenBao, 1Password, Bitwarden or Infisical
-server, nor the Bitwarden CLI: the unit tests mock the clients, and stand in
-small fakes for `bw` and for Infisical's API.
+Hegemony platform, and no Vault, OpenBao, 1Password, Bitwarden, Conjur or
+Infisical server, nor the Bitwarden CLI: the unit tests mock the clients, and
+stand in small fakes for `bw` and for Infisical's API.
 
 ```bash
 git clone https://github.com/hegemony-sh/hegemony-secret-plugins.git
@@ -121,8 +121,14 @@ runs the tests against it and removes it again.
 uv run python scripts/run_integration.py vault --image hashicorp/vault:1.21
 uv run python scripts/run_integration.py openbao --image openbao/openbao:2.7
 uv run python scripts/run_integration.py vaultwarden --image vaultwarden/server:1.37.5
+uv run python scripts/run_integration.py conjur --image cyberark/conjur:1.27.0
 uv run python scripts/run_integration.py infisical --image infisical/infisical:v0.167.23
 ```
+
+Conjur keeps its data in PostgreSQL, so for `conjur` the script also starts a
+`postgres` container on a Docker network of their own, has the server create
+the account at startup, and passes the tests the account admin's API key. The
+tests then load a policy that creates their own hosts and policy branch.
 
 Infisical needs PostgreSQL and Redis: the script starts them as sidecar
 containers on a Docker network made for the run, gives the server encryption
@@ -246,7 +252,7 @@ server.
   ranges of RFC 1918 for addresses.
 - Use made-up people and organizations (`alice`, `acme`), never real ones.
 - Never paste output captured from a real Vault, OpenBao, 1Password, Bitwarden
-  or Infisical server, or from the Bitwarden CLI.
+  Conjur or Infisical server, or from the Bitwarden CLI.
   Write the smallest response the test needs by hand.
 
 If a scanner reports a fixture, change the fixture; do not suppress the finding
@@ -354,7 +360,7 @@ request that bumps the pinned SHA.
 
 ## Fuzzing
 
-Atheris targets in `fuzz/` exercise Vault Transit keys and timeout configuration, Vault secret paths (the request URL must stay under `path_prefix` and the KV mount), 1Password reference paths and lookup errors, Bitwarden collection paths, server addresses and Bitwarden CLI output, and Infisical folder-name encoding, secret names, value wrapping, site addresses and error bodies.
+Atheris targets in `fuzz/` exercise Vault Transit keys and timeout configuration, Vault secret paths (the request URL must stay under `path_prefix` and the KV mount), 1Password reference paths and lookup errors, Bitwarden collection paths, server addresses and Bitwarden CLI output, Conjur secret paths and keys, the policy text built from them, server addresses and variable listings, and Infisical folder-name encoding, secret names, value wrapping, site addresses and error bodies.
 Each target combines malformed raw inputs with generated valid cases and
 checks semantic properties. Targets use only synthetic data and perform no
 network requests, secret lookups or notification delivery.

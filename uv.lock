@@ -13,6 +13,7 @@ resolution-markers = [
 members = [
     "hegemony-secret-1password",
     "hegemony-secret-bitwarden",
+    "hegemony-secret-conjur",
     "hegemony-secret-infisical",
     "hegemony-secret-plugins-workspace",
     "hegemony-secret-sdk",
@@ -503,7 +504,7 @@ wheels = [
 
 [[package]]
 name = "hegemony-secret-1password"
-version = "0.5.1"
+version = "0.6.0"
 source = { editable = "plugins/secret_1password" }
 dependencies = [
     { name = "hegemony-secret-sdk" },
@@ -520,7 +521,7 @@ requires-dist = [
 
 [[package]]
 name = "hegemony-secret-bitwarden"
-version = "0.5.1"
+version = "0.6.0"
 source = { editable = "plugins/secret_bitwarden" }
 dependencies = [
     { name = "hegemony-secret-sdk" },
@@ -530,8 +531,23 @@ dependencies = [
 requires-dist = [{ name = "hegemony-secret-sdk", editable = "packages/secret_sdk" }]
 
 [[package]]
+name = "hegemony-secret-conjur"
+version = "0.6.0"
+source = { editable = "plugins/secret_conjur" }
+dependencies = [
+    { name = "hegemony-secret-sdk" },
+    { name = "httpx" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "hegemony-secret-sdk", editable = "packages/secret_sdk" },
+    { name = "httpx", specifier = ">=0.27,<1" },
+]
+
+[[package]]
 name = "hegemony-secret-infisical"
-version = "0.5.1"
+version = "0.6.0"
 source = { editable = "plugins/secret_infisical" }
 dependencies = [
     { name = "hegemony-secret-sdk" },
@@ -585,7 +601,7 @@ fuzz = [
 
 [[package]]
 name = "hegemony-secret-sdk"
-version = "0.5.1"
+version = "0.6.0"
 source = { editable = "packages/secret_sdk" }
 dependencies = [
     { name = "pydantic" },
@@ -596,7 +612,7 @@ requires-dist = [{ name = "pydantic", specifier = ">=2.7" }]
 
 [[package]]
 name = "hegemony-secret-vault"
-version = "0.5.1"
+version = "0.6.0"
 source = { editable = "plugins/secret_vault" }
 dependencies = [
     { name = "hegemony-secret-sdk" },

@@ -1,3 +1,14 @@
+## [0.6.0](https://github.com/hegemony-sh/hegemony-secret-plugins/compare/v0.5.1...v0.6.0) (2026-12-08)
+
+### Features
+
+* **conjur:** add a CyberArk Conjur Open Source backend ([cf1c51a](https://github.com/hegemony-sh/hegemony-secret-plugins/commit/cf1c51a28cec0f94637359aa35a23bd4aee4d4e5))
+
+### Bug Fixes
+
+* **conjur:** check the url scheme on a config built directly ([ede7fd4](https://github.com/hegemony-sh/hegemony-secret-plugins/commit/ede7fd4c7f822803e775737e508dacab5cc91579))
+* **conjur:** write without read access; survive deeply nested JSON ([9bca4f8](https://github.com/hegemony-sh/hegemony-secret-plugins/commit/9bca4f8fe12989630596129761bf7988cca699eb))
+
 ## [0.5.1](https://github.com/hegemony-sh/hegemony-secret-plugins/compare/v0.5.0...v0.5.1) (2026-12-08)
 
 ### Bug Fixes

@@ -11,6 +11,7 @@ from pathlib import Path
 
 SOURCES = {
     "bitwarden_fuzzer": "hegemony_secret_bitwarden._bw,hegemony_secret_bitwarden.backend",
+    "conjur_fuzzer": "hegemony_secret_conjur._api,hegemony_secret_conjur.backend",
     "infisical_fuzzer": "hegemony_secret_infisical._client,hegemony_secret_infisical._mapping,hegemony_secret_infisical.backend",
     "onepassword_fuzzer": "hegemony_secret_1password.connect_client,hegemony_secret_1password.service_account_client",
     "vault_inputs_fuzzer": "hegemony_secret_vault.vault_client",
@@ -31,6 +32,21 @@ SEEDS = {
         "http://vault.example.com",
         "https://vault.example.com/?q#f",
         "9" * 5000 + ".1.1",
+    ],
+    # Raw bytes for FuzzedDataProvider: a path, a key, a listing page, a URL.
+    "conjur_fuzzer": [
+        "orgs/acme/secrets/db\x00password",
+        "../x\x00k",
+        "/a//b/\x00..",
+        "legacy store/core switch\x00community",
+        'a/"q" \\ \u2713\x00k: v',
+        "a/\u2028b\x00k",
+        '[{"id": "acme:variable:a/b", "secrets": [{"version": 1}]}, {"id": 7}, "x"]',
+        '{"error": {"message": "nope"}}',
+        "https://conjur.example.com",
+        "https://user:pw@conjur.example.com",
+        "http://conjur.example.com",
+        "https://conjur.example.com/?q#f",
     ],
     # Raw bytes for FuzzedDataProvider: a path, a folder name, a value, a key, a URL,
     # an error body.

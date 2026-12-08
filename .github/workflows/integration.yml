@@ -204,6 +204,68 @@ jobs:
       - name: Run integration tests
         run: uv run python scripts/run_integration.py vaultwarden
 
+  # Conjur Open Source keeps its data in PostgreSQL, so the script starts a
+  # database container next to the server and creates the account; the tests
+  # load their own policy. The image serves plain http on loopback.
+  conjur:
+    name: conjur ${{ matrix.version }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        # Recent releases. Drop one when CyberArk stops fixing it.
+        version: ["1.22.3", "1.24.0", "1.27.0"]
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
+        with:
+          version: "0.13.9"
+
+      - name: Install dependencies
+        run: uv sync --frozen --all-packages
+
+      - name: Run integration tests
+        env:
+          IMAGE: cyberark/conjur:${{ matrix.version }}
+        run: uv run python scripts/run_integration.py conjur --image "$IMAGE"
+
+  conjur-latest:
+    name: conjur latest
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
+        with:
+          version: "0.13.9"
+
+      - name: Install dependencies
+        run: uv sync --frozen --all-packages
+
+      # No --image: the script's default is cyberark/conjur:latest.
+      - name: Run integration tests
+        run: uv run python scripts/run_integration.py conjur
+
   # Self-hosted Infisical, with the PostgreSQL and Redis it needs as sidecar
   # containers on a network made for the run. The tests bootstrap the server
   # themselves (admin, organization, project, machine identities). The first
