@@ -116,6 +116,94 @@ jobs:
           BACKEND: ${{ matrix.backend }}
         run: uv run python scripts/run_integration.py "$BACKEND"
 
+  # The Bitwarden plugin drives the Bitwarden CLI, so each job pairs a server
+  # with a CLI release. Vaultwarden, the compatible server, runs in a container
+  # with a certificate made for the run (the CLI refuses plain http). The CLI
+  # from 2026.9.0 on needs Vaultwarden 1.37 or later: it crashes at unlock on
+  # older servers, so those get the last CLI that works with them.
+  vaultwarden:
+    name: vaultwarden ${{ matrix.server }} + bw ${{ matrix.bw }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The oldest CLI the plugin supports, and the newest, on the newest server.
+          - { server: "1.37.5", bw: "2025.9.0" }
+          - { server: "1.37.5", bw: "2026.11.1" }
+          - { server: "1.36.0", bw: "2026.6.0" }
+          - { server: "1.35.8", bw: "2026.6.0" }
+          - { server: "1.35.8", bw: "2025.9.0" }
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
+        with:
+          version: "0.13.9"
+
+      - name: Install dependencies
+        run: uv sync --frozen --all-packages
+
+      # Into the job's temporary directory, without npm's install scripts: the
+      # CLI needs none, and they would run code from every dependency.
+      - name: Install the Bitwarden CLI
+        env:
+          BW_VERSION: ${{ matrix.bw }}
+        run: |
+          npm install --no-audit --no-fund --ignore-scripts --prefix "$RUNNER_TEMP/bw" "@bitwarden/cli@$BW_VERSION"
+          echo "HEGEMONY_IT_BW_PATH=$RUNNER_TEMP/bw/node_modules/.bin/bw" >> "$GITHUB_ENV"
+          "$RUNNER_TEMP/bw/node_modules/.bin/bw" --version
+
+      - name: Run integration tests
+        env:
+          IMAGE: vaultwarden/server:${{ matrix.server }}
+        run: uv run python scripts/run_integration.py vaultwarden --image "$IMAGE"
+
+  vaultwarden-latest:
+    name: vaultwarden latest + bw latest
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
+        with:
+          version: "0.13.9"
+
+      - name: Install dependencies
+        run: uv sync --frozen --all-packages
+
+      # Into the job's temporary directory, without npm's install scripts: the
+      # CLI needs none, and they would run code from every dependency.
+      - name: Install the Bitwarden CLI
+        env:
+          BW_VERSION: latest
+        run: |
+          npm install --no-audit --no-fund --ignore-scripts --prefix "$RUNNER_TEMP/bw" "@bitwarden/cli@$BW_VERSION"
+          echo "HEGEMONY_IT_BW_PATH=$RUNNER_TEMP/bw/node_modules/.bin/bw" >> "$GITHUB_ENV"
+          "$RUNNER_TEMP/bw/node_modules/.bin/bw" --version
+
+      - name: Run integration tests
+        run: uv run python scripts/run_integration.py vaultwarden
+
   # 1Password cannot run in a container, so this job uses a real account: a
   # vault holding only test data and a service account limited to it. The
   # token lives in the `integration-saas` environment, which only `main` may
@@ -243,3 +331,73 @@ jobs:
         env:
           OP_SESSION: unused
         run: docker compose down --volumes
+
+  # Bitwarden's own cloud, with an account made for these tests: its personal
+  # API key and master password, and an organization whose one collection the
+  # tests write in. Same rules as the 1Password jobs: `main` only, nightly and
+  # by hand, secrets in the `integration-saas` environment.
+  bitwarden-cloud:
+    name: Bitwarden (cloud)
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: integration-saas
+    concurrency:
+      # One run at a time: the tests clear leftover items of earlier runs.
+      group: integration-bitwarden-cloud
+      cancel-in-progress: false
+    env:
+      HEGEMONY_IT_BW_SERVER_URL: ${{ vars.BW_SERVER_URL || 'https://vault.bitwarden.eu' }}
+      HEGEMONY_IT_BW_ORGANIZATION: ${{ vars.BW_ORGANIZATION }}
+      HEGEMONY_IT_BW_COLLECTION: ${{ vars.BW_COLLECTION }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
+        with:
+          version: "0.13.9"
+
+      - name: Install dependencies
+        run: uv sync --frozen --all-packages
+
+      # Into the job's temporary directory, without npm's install scripts: the
+      # CLI needs none, and they would run code from every dependency.
+      - name: Install the Bitwarden CLI
+        env:
+          BW_VERSION: latest
+        run: |
+          npm install --no-audit --no-fund --ignore-scripts --prefix "$RUNNER_TEMP/bw" "@bitwarden/cli@$BW_VERSION"
+          echo "HEGEMONY_IT_BW_PATH=$RUNNER_TEMP/bw/node_modules/.bin/bw" >> "$GITHUB_ENV"
+          "$RUNNER_TEMP/bw/node_modules/.bin/bw" --version
+
+      # Without these the tests skip, and a skipped run would look green.
+      - name: Check the account is configured
+        env:
+          HEGEMONY_IT_BW_CLIENTID: ${{ secrets.BW_CLIENTID }}
+          HEGEMONY_IT_BW_CLIENTSECRET: ${{ secrets.BW_CLIENTSECRET }}
+          HEGEMONY_IT_BW_PASSWORD: ${{ secrets.BW_PASSWORD }}
+        run: |
+          for name in HEGEMONY_IT_BW_CLIENTID HEGEMONY_IT_BW_CLIENTSECRET HEGEMONY_IT_BW_PASSWORD \
+              HEGEMONY_IT_BW_ORGANIZATION HEGEMONY_IT_BW_COLLECTION; do
+            if [ -z "${!name}" ]; then
+              echo "::error::Set the BW_CLIENTID, BW_CLIENTSECRET and BW_PASSWORD secrets and the BW_ORGANIZATION and BW_COLLECTION variables in the integration-saas environment"
+              exit 1
+            fi
+          done
+
+      - name: Run integration tests
+        env:
+          HEGEMONY_IT_BW_CLIENTID: ${{ secrets.BW_CLIENTID }}
+          HEGEMONY_IT_BW_CLIENTSECRET: ${{ secrets.BW_CLIENTSECRET }}
+          HEGEMONY_IT_BW_PASSWORD: ${{ secrets.BW_PASSWORD }}
+        run: uv run pytest tests/integration/test_bitwarden_integration.py -v --tb=short
