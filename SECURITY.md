@@ -70,8 +70,9 @@ packages use them makes the problem worse.
 
 ## Supported versions
 
-The packages are released together, on one version line, and releases are
-immutable: a fix is published as a new release, never by replacing the assets of
+Each release has one version number and bumps only the packages that changed
+(and every plugin when the SDK changes), so packages can skip versions; each
+package's CHANGELOG.md lists its own releases. Releases are immutable: a fix is published as a new release, never by replacing the assets of
 an existing one. Only the latest release receives security fixes; to get a fix,
 upgrade to it. The packages are on a 0.x line, so a minor version can change
 behaviour; the release notes of each version say what changed.

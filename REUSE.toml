@@ -17,6 +17,8 @@ path = [
     ".releaserc.json",
     ".github/renovate.json",
     "CHANGELOG.md",
+    "packages/*/CHANGELOG.md",
+    "plugins/*/CHANGELOG.md",
 ]
 precedence = "aggregate"
 SPDX-FileCopyrightText = "2025-2026 Rexonix s.r.o."

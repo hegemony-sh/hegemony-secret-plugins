@@ -30,8 +30,10 @@ never values; a secret backend is what resolves a reference at run time.
 | [`hegemony-secret-conjur`](plugins/secret_conjur/README.md) | CyberArk Conjur Open Source backend (`conjur`): one Conjur variable per key of a secret, under a policy branch, over the REST API as a host with an API key. |
 | [`hegemony-secret-infisical`](plugins/secret_infisical/README.md) | Infisical backend (`infisical`): the secrets of one project environment, a folder per Hegemony secret, on Infisical Cloud or a self-hosted server, through Infisical's REST API. |
 
-The SDK and all plugin wheels are released together under one semver tag,
-`vX.Y.Z`, cut automatically when a releasable change merges to `main`. Plugin wheels depend on the exact SDK version from the same release.
+Each release is one semver tag, `vX.Y.Z`, started by a maintainer. It bumps and
+publishes only the packages with a releasable change since the last release, and
+every plugin when the SDK changes, so a package's versions can skip numbers. Each
+plugin depends on the exact SDK version it was built with.
 
 A plugin depends only on `hegemony-secret-sdk` (which depends only on `pydantic`) and
 exposes a `register(registry)` callable under the `hegemony.secret_backends`
@@ -120,7 +122,7 @@ README). For Conjur, install `hegemony-secret-conjur` the same way; for Infisica
 `hegemony-secret-infisical`, with its dependency `httpx`.
 
 ```bash
-VERSION=X.Y.Z   # a release tag without the leading v; see Compatibility
+VERSION=X.Y.Z   # the package's version, not the release tag; see Compatibility
 API_CONTAINER=<your API container name>
 WORKER_CONTAINER=<your worker container name>
 
@@ -142,7 +144,7 @@ before 0.3.6, download the wheel and check it against `SHA256SUMS` before
 installing it:
 
 ```bash
-VERSION=X.Y.Z   # a release tag without the leading v; see Compatibility
+VERSION=X.Y.Z   # the package's version; its wheel is in Release vX.Y.Z
 API_CONTAINER=<your API container name>
 WORKER_CONTAINER=<your worker container name>
 
@@ -228,8 +230,19 @@ or replacing the image.
 
 Each Hegemony release pins one release of this repository in its
 `.github/plugin-pins.json` and is built and tested against exactly that
-release. Install the release your platform pins; the newest one is on the
+release. Install the packages at the versions that release holds; the newest
+release is on the
 [Releases page](https://github.com/hegemony-sh/hegemony-secret-plugins/releases).
+
+A release bumps only the packages that changed in it, so a package's version is
+the one in its `pyproject.toml` at the pinned tag, which can be older than the
+tag. That version was published on PyPI and as Release `v<version>`. To read
+it, for example for `hegemony-secret-1password` at `v0.8.0`:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/hegemony-sh/hegemony-secret-plugins/v0.8.0/plugins/secret_1password/pyproject.toml \
+  | grep -m1 '^version'
+```
 
 | Hegemony | hegemony-secret-plugins |
 | --- | --- |
@@ -303,17 +316,18 @@ Run every configured pre-commit hook manually:
 task precommit
 ```
 
-Releases are cut automatically when a releasable change merges to `main`; see
-[Contributing](CONTRIBUTING.md#releasing). Do not bump versions or push tags by
-hand. `task version:set -- X.Y.Z` and `task version:verify -- vX.Y.Z` stay
-available for trying the lockstep bump locally.
+A maintainer starts a release with `task release:run`; it bumps and publishes
+only the packages with a releasable change since the last one (`task
+release:scope` lists them). See [Contributing](CONTRIBUTING.md#releasing). Do
+not bump versions or push tags by hand.
 
 ## Contributing, security and licence
 
 - Read [Contributing](CONTRIBUTING.md) first. Every commit needs a DCO sign-off
-  (`git commit -s`) and follows Conventional Commits, because merges to `main`
-  drive releases: `feat`, `fix`, `perf` and `revert` commits publish a new
-  version.
+  (`git commit -s`) and follows Conventional Commits, because commits drive
+  releases: a `feat`, `fix` or `perf` commit, or a `git revert` (with its
+  `This reverts commit <sha>.` line), touching a package publishes a new
+  version of it at the next release.
 - Report vulnerabilities privately, as [SECURITY.md](SECURITY.md) describes, and
   do not open public issues for them.
 - Participation is governed by the [Code of Conduct](CODE_OF_CONDUCT.md).
