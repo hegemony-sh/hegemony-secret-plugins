@@ -188,7 +188,10 @@ def test_a_dead_process_is_started_again(fake_bw):
         serve.close()
 
 
-def test_a_create_is_not_sent_again_when_the_process_dies_during_it(fake_bw):
+def test_a_create_is_not_sent_again_when_the_process_dies_during_it(fake_bw, monkeypatch):
+    # The fake drops the connection 0.3 s before it exits; a generous grace keeps a
+    # busy machine from turning that gap into a different error.
+    monkeypatch.setattr("hegemony_secret_bitwarden._bw._EXIT_GRACE_SECONDS", 10.0)
     serve = _serve(fake_bw)
     try:
         first = serve.request("GET", "/one")["pid"]
