@@ -1,3 +1,13 @@
+## [0.5.1](https://github.com/hegemony-sh/hegemony-secret-plugins/compare/v0.5.0...v0.5.1) (2026-12-08)
+
+### Bug Fixes
+
+* **bitwarden:** check the notes limit where the value goes ([12c6581](https://github.com/hegemony-sh/hegemony-secret-plugins/commit/12c6581024460810940bb2ab3455ebd72123d395))
+* **bitwarden:** refuse values longer than Bitwarden stores ([7a38e09](https://github.com/hegemony-sh/hegemony-secret-plugins/commit/7a38e0996e75fa52810a50ec1a939411f18b41db))
+* **bitwarden:** unlock bw serve through its API when it stays locked ([f24b38f](https://github.com/hegemony-sh/hegemony-secret-plugins/commit/f24b38f00a924abf46bdd37a59f4db485fb8e785))
+* **bitwarden:** wait for a dying bw serve before deciding it lives ([5afb840](https://github.com/hegemony-sh/hegemony-secret-plugins/commit/5afb84042d0402fd823bbf7dc724c5bc7ee3f92a))
+* **bitwarden:** wait for a new item's fields, not only the item ([18a5cef](https://github.com/hegemony-sh/hegemony-secret-plugins/commit/18a5cefa0dca38491669b5069ae46a5b9856c456))
+
 ## [0.5.0](https://github.com/hegemony-sh/hegemony-secret-plugins/compare/v0.4.2...v0.5.0) (2026-12-08)
 
 ### Features
