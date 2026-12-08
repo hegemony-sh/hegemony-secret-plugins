@@ -14,7 +14,9 @@ separator gives ``list`` the same shape as on Vault: ``list("orgs")`` returns
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from hegemony_secret_sdk.folders import folder_children
+
+__all__ = ["folder_children", "split_list_path"]
 
 
 def split_list_path(path: str) -> tuple[str, str]:
@@ -25,28 +27,3 @@ def split_list_path(path: str) -> tuple[str, str]:
     """
     vault, _, folder = path.strip("/").partition("/")
     return vault, folder.strip("/")
-
-
-def folder_children(titles: Iterable[str], folder: str) -> list[str]:
-    """The immediate children of ``folder`` among the item ``titles`` of one vault.
-
-    A title with more segments below ``folder`` contributes its next segment as a
-    container entry, with a trailing ``"/"``; a title directly in ``folder`` is a
-    leaf. Each entry is listed once, in the order the titles first produce it. A
-    title with an empty segment anywhere (``a//b``, ``a/``) cannot be reached
-    segment by segment, so it adds nothing, not even its first folder.
-    """
-    prefix = f"{folder}/" if folder else ""
-    children: list[str] = []
-    seen: set[str] = set()
-    for title in titles:
-        if not title.startswith(prefix):
-            continue
-        segments = title[len(prefix) :].split("/")
-        if "" in segments:
-            continue
-        entry = f"{segments[0]}/" if len(segments) > 1 else segments[0]
-        if entry not in seen:
-            seen.add(entry)
-            children.append(entry)
-    return children

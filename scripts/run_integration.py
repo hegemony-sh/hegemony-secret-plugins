@@ -12,6 +12,10 @@ this script, so a run on a laptop is the run CI does.
 
     uv run python scripts/run_integration.py vault --image hashicorp/vault:1.21
     uv run python scripts/run_integration.py openbao --image openbao/openbao:2.7
+    uv run python scripts/run_integration.py vaultwarden --image vaultwarden/server:1.37.5
+
+The Bitwarden CLI only talks to https:// servers, so Vaultwarden gets a certificate
+made for the run, and its tests are told which CA file to trust.
 
 Extra arguments after ``--`` go to pytest::
 
@@ -23,8 +27,10 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import ssl
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.error
 import urllib.request
@@ -50,6 +56,10 @@ class Backend:
     address_env: str
     container_env: dict[str, str] = field(default_factory=dict)
     test_env: dict[str, str] = field(default_factory=dict)
+    # Serve https with a certificate made for the run, mounted at /tls; the tests
+    # get the certificate's path in ca_env.
+    tls: bool = False
+    ca_env: str = ""
 
 
 BACKENDS: dict[str, Backend] = {
@@ -70,6 +80,23 @@ BACKENDS: dict[str, Backend] = {
         address_env="HEGEMONY_IT_VAULT_ADDR",
         container_env={"BAO_DEV_ROOT_TOKEN_ID": DEV_ROOT_TOKEN},
         test_env={"HEGEMONY_IT_VAULT_FLAVOR": "openbao", "HEGEMONY_IT_VAULT_TOKEN": DEV_ROOT_TOKEN},
+    ),
+    "vaultwarden": Backend(
+        default_image="vaultwarden/server:latest",
+        container_port=80,
+        health_path="/alive",
+        test_path="tests/integration/test_bitwarden_integration.py",
+        address_env="HEGEMONY_IT_VAULTWARDEN_ADDR",
+        container_env={
+            "ROCKET_TLS": '{certs="/tls/tls.crt",key="/tls/tls.key"}',
+            # Keep everything in memory: the server lives for one run.
+            "I_REALLY_WANT_VOLATILE_STORAGE": "true",
+            # The tests sign up and log in several accounts within seconds.
+            "LOGIN_RATELIMIT_MAX_BURST": "1000",
+            "ADMIN_RATELIMIT_MAX_BURST": "1000",
+        },
+        tls=True,
+        ca_env="HEGEMONY_IT_VAULTWARDEN_CA",
     ),
 }
 
@@ -95,12 +122,45 @@ def _host_port(container: str, container_port: int) -> int:
     raise RuntimeError(f"container {container} publishes no port for {container_port}/tcp")
 
 
-def _wait_healthy(url: str, timeout_s: float) -> None:
+def _make_certificate(directory: Path) -> Path:
+    """A self-signed certificate for localhost, valid for two days; returns its path."""
+    certificate = directory / "tls.crt"
+    subprocess.run(
+        [
+            "openssl",
+            "req",
+            "-x509",
+            "-newkey",
+            "rsa:2048",
+            "-nodes",
+            "-days",
+            "2",
+            "-subj",
+            "/CN=localhost",
+            "-addext",
+            "subjectAltName=DNS:localhost,IP:127.0.0.1",
+            "-keyout",
+            str(directory / "tls.key"),
+            "-out",
+            str(certificate),
+        ],
+        check=True,
+        capture_output=True,
+    )
+    return certificate
+
+
+def _wait_healthy(url: str, timeout_s: float, ca_file: Path | None = None) -> None:
     deadline = time.monotonic() + timeout_s
     last_error = "no answer"
+    context = ssl.create_default_context(cafile=str(ca_file)) if ca_file else None
+    # Loopback: never through a proxy the environment may set.
+    opener = urllib.request.build_opener(
+        urllib.request.ProxyHandler({}), urllib.request.HTTPSHandler(context=context)
+    )
     while time.monotonic() < deadline:
         try:
-            with urllib.request.urlopen(url, timeout=2) as response:  # noqa: S310 - loopback URL we built
+            with opener.open(url, timeout=2) as response:
                 if response.status == 200:
                     return
                 last_error = f"HTTP {response.status}"
@@ -132,11 +192,27 @@ def main(argv: list[str] | None = None) -> int:
 
     backend = BACKENDS[args.backend]
     image = args.image or backend.default_image
-    container = f"hegemony-it-{args.backend}-{uuid.uuid4().hex[:8]}"
 
     env_args: list[str] = []
     for key, value in backend.container_env.items():
         env_args += ["-e", f"{key}={value}"]
+    with tempfile.TemporaryDirectory(prefix="hegemony-it-tls-") as tls_dir:
+        certificate = _make_certificate(Path(tls_dir)) if backend.tls else None
+        if certificate is not None:
+            env_args += ["--volume", f"{tls_dir}:/tls:ro"]
+        return _run(args.backend, backend, image, env_args, certificate, pytest_args, args)
+
+
+def _run(
+    name: str,
+    backend: Backend,
+    image: str,
+    env_args: list[str],
+    certificate: Path | None,
+    pytest_args: list[str],
+    args: argparse.Namespace,
+) -> int:
+    container = f"hegemony-it-{name}-{uuid.uuid4().hex[:8]}"
 
     print(f"Starting {image} as {container}", flush=True)
     _docker(
@@ -156,8 +232,9 @@ def main(argv: list[str] | None = None) -> int:
     )
     try:
         port = _host_port(container, backend.container_port)
-        address = f"http://127.0.0.1:{port}"
-        _wait_healthy(address + backend.health_path, args.startup_timeout)
+        # "localhost", the name the run's certificate is made for.
+        address = f"https://localhost:{port}" if certificate else f"http://127.0.0.1:{port}"
+        _wait_healthy(address + backend.health_path, args.startup_timeout, certificate)
         print(f"{image} is up at {address}", flush=True)
 
         test_env = {
@@ -166,6 +243,8 @@ def main(argv: list[str] | None = None) -> int:
             backend.address_env: address,
             "HEGEMONY_IT_IMAGE": image,
         }
+        if certificate is not None:
+            test_env[backend.ca_env] = str(certificate)
         result = subprocess.run(
             [
                 sys.executable,

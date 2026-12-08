@@ -67,6 +67,28 @@ tasks:
     cmds:
       - uv run python scripts/run_integration.py openbao {{if .IMAGE}}--image {{.IMAGE}}{{end}}
 
+  test:integration:vaultwarden:
+    desc: "Run the Bitwarden plugin against a Vaultwarden server in Docker, through the Bitwarden CLI (bw on PATH, or HEGEMONY_IT_BW_PATH). Usage: task test:integration:vaultwarden IMAGE=vaultwarden/server:1.37.5"
+    preconditions:
+      - sh: command -v "${HEGEMONY_IT_BW_PATH:-bw}"
+        msg: Install the Bitwarden CLI (npm install -g @bitwarden/cli), or set HEGEMONY_IT_BW_PATH
+    cmds:
+      - uv run python scripts/run_integration.py vaultwarden {{if .IMAGE}}--image {{.IMAGE}}{{end}}
+
+  test:integration:bitwarden-cloud:
+    desc: "Run the Bitwarden plugin against a Bitwarden cloud test account. Needs HEGEMONY_IT_BW_SERVER_URL, _CLIENTID, _CLIENTSECRET, _PASSWORD, _ORGANIZATION and _COLLECTION"
+    # Without these pytest skips every test, and the task would look green.
+    preconditions:
+      - sh: command -v "${HEGEMONY_IT_BW_PATH:-bw}"
+        msg: Install the Bitwarden CLI (npm install -g @bitwarden/cli), or set HEGEMONY_IT_BW_PATH
+      - sh: >-
+          test -n "$HEGEMONY_IT_BW_SERVER_URL" && test -n "$HEGEMONY_IT_BW_CLIENTID" &&
+          test -n "$HEGEMONY_IT_BW_CLIENTSECRET" && test -n "$HEGEMONY_IT_BW_PASSWORD" &&
+          test -n "$HEGEMONY_IT_BW_ORGANIZATION" && test -n "$HEGEMONY_IT_BW_COLLECTION"
+        msg: Set the HEGEMONY_IT_BW_* variables for the test account (see tests/integration/test_bitwarden_integration.py)
+    cmds:
+      - uv run pytest tests/integration/test_bitwarden_integration.py -v --tb=short
+
   test:integration:onepassword:
     desc: "Run the 1Password plugin against a real test vault. Needs HEGEMONY_IT_OP_SERVICE_ACCOUNT_TOKEN and HEGEMONY_IT_OP_VAULT"
     cmds:
@@ -95,10 +117,11 @@ tasks:
       - uv run pytest tests/integration/test_1password_connect_integration.py -v --tb=short
 
   test:integration:
-    desc: Run every backend's integration tests against its latest image (needs Docker)
+    desc: Run every backend's integration tests against its latest image (needs Docker and the Bitwarden CLI)
     cmds:
       - task: test:integration:vault
       - task: test:integration:openbao
+      - task: test:integration:vaultwarden
 
   reuse:lint:
     desc: Verify REUSE 3.3 SPDX compliance

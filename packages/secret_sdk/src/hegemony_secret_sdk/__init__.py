@@ -18,6 +18,7 @@ from __future__ import annotations
 
 from ._version import SDK_ABI_VERSION, __version__
 from .backend import DataKeyWrappingSecretBackend, ListableSecretBackend, SecretBackend
+from .folders import folder_children
 from .registry import BackendFactory, SecretBackendRegistry
 
 #: The entry-point group out-of-tree secret backend plugins register under.
@@ -32,4 +33,5 @@ __all__ = [
     "SecretBackend",
     "SecretBackendRegistry",
     "__version__",
+    "folder_children",
 ]

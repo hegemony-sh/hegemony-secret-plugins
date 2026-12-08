@@ -10,12 +10,27 @@ import sys
 from pathlib import Path
 
 SOURCES = {
+    "bitwarden_fuzzer": "hegemony_secret_bitwarden._bw,hegemony_secret_bitwarden.backend",
     "onepassword_fuzzer": "hegemony_secret_1password.connect_client,hegemony_secret_1password.service_account_client",
     "vault_inputs_fuzzer": "hegemony_secret_vault.vault_client",
     "vault_path_fuzzer": "hegemony_secret_vault.vault_client",
 }
 
 SEEDS = {
+    # Raw bytes for FuzzedDataProvider: collection names, a path, CLI output, a URL.
+    "bitwarden_fuzzer": [
+        "\x02network\x00network/acme\x00network/acme/db",
+        "\x01a\x00a//b",
+        "\x00/x",
+        "\x03Network\x00Network/a\x00Network/a/b\x00c0/x",
+        "Error: boom\n    at x (bw.js:1:2)\n\nNode.js v22.0.0",
+        "[Encrypted Migrator] Error [KeyIdBackfillError]: API call failed",
+        "2026.11.1\nhttps://vault.bitwarden.eu",
+        "https://user:pw@vault.example.com",
+        "http://vault.example.com",
+        "https://vault.example.com/?q#f",
+        "9" * 5000 + ".1.1",
+    ],
     "onepassword_fuzzer": [
         "vault/item",
         "vault/item/field",

@@ -61,8 +61,9 @@ Licensing questions: [contact@hegemony.sh](mailto:contact@hegemony.sh).
 
 You need Python 3.11 or newer (CI runs 3.14, the version the Hegemony images run) and [uv](https://docs.astral.sh/uv/);
 [Task](https://taskfile.dev/) is optional. You do not need a checkout of the
-Hegemony platform, and no Vault, OpenBao or 1Password server: the unit tests
-mock the clients.
+Hegemony platform, and no Vault, OpenBao, 1Password or Bitwarden server, nor
+the Bitwarden CLI: the unit tests mock the clients, and stand in a small fake
+for `bw`.
 
 ```bash
 git clone https://github.com/hegemony-sh/hegemony-secret-plugins.git
@@ -119,7 +120,19 @@ runs the tests against it and removes it again.
 ```bash
 uv run python scripts/run_integration.py vault --image hashicorp/vault:1.21
 uv run python scripts/run_integration.py openbao --image openbao/openbao:2.7
+uv run python scripts/run_integration.py vaultwarden --image vaultwarden/server:1.37.5
 ```
+
+The Bitwarden tests drive the real Bitwarden CLI, so they also need `bw` 2025.9.0
+or newer (`npm install -g @bitwarden/cli`, or set `HEGEMONY_IT_BW_PATH`). They
+run against Vaultwarden, the Bitwarden-compatible server, in Docker; the script
+makes a certificate for the run, because `bw` refuses plain `http://`. The tests
+create their own throwaway accounts and organization on it
+([`tests/integration/vaultwarden_setup.py`](tests/integration/vaultwarden_setup.py)
+does the client-side encryption this needs). `bw` 2026.9.0 and later needs
+Vaultwarden 1.37 or later; the CI matrix pairs older servers with an older CLI.
+`bw` uses `HTTPS_PROXY` but ignores `NO_PROXY`: unset the proxy variables when
+the server is on loopback.
 
 Every backend runs the same shared suite,
 [`tests/integration/contract.py`](tests/integration/contract.py). It replays
@@ -161,6 +174,21 @@ OP_SESSION=$(base64 -w0 1password-credentials.json) HEGEMONY_IT_OP_CONNECT_TOKEN
   HEGEMONY_IT_OP_VAULT=hegemony-ci task test:integration:onepassword-connect
 ```
 
+The Bitwarden cloud tests use a Bitwarden account made for them, on
+`vault.bitwarden.eu`: its personal API key and master password, and an
+organization with one collection the tests write in. CI keeps the key and the
+password in the `integration-saas` environment as the `BW_CLIENTID`,
+`BW_CLIENTSECRET` and `BW_PASSWORD` secrets, with the `BW_ORGANIZATION` (name or
+id), `BW_COLLECTION` and, optionally, `BW_SERVER_URL` variables. To run them
+yourself, against your own test account:
+
+```bash
+HEGEMONY_IT_BW_SERVER_URL=https://vault.bitwarden.eu HEGEMONY_IT_BW_CLIENTID=user.... \
+  HEGEMONY_IT_BW_CLIENTSECRET=... HEGEMONY_IT_BW_PASSWORD=... \
+  HEGEMONY_IT_BW_ORGANIZATION=... HEGEMONY_IT_BW_COLLECTION=hegemony-ci \
+  task test:integration:bitwarden-cloud
+```
+
 ## Commits and pull requests
 
 Use [Conventional Commits](https://www.conventionalcommits.org/) for every
@@ -170,7 +198,7 @@ at most 20 characters, comma-separated).
 
 The commit type matters more here than in most projects, because **a merge to
 `main` is a release**: `fix`, `perf`, `revert` and `feat` publish a new version
-of all three packages, and the other types do not. The table under
+of every package, and the other types do not. The table under
 [Releasing](#releasing) lists them. Use `docs`, `ci`, `test`, `refactor` and
 `chore` for changes that must not ship, and `fix` or `feat` only for a change to
 the packages themselves.
@@ -182,7 +210,8 @@ description what you ran.
 ## Test fixtures
 
 Test data and examples are synthetic. Never commit a real token, role or secret
-ID, password, service account token, Connect token or private key, even one that
+ID, password, service account token, Connect token, API key, master password or
+private key, even one that
 has been revoked or is only ever used in a test, and never the address of a real
 server.
 
@@ -194,7 +223,8 @@ server.
   Docker-style service names such as `vault` and `openbao`, and the private
   ranges of RFC 1918 for addresses.
 - Use made-up people and organizations (`alice`, `acme`), never real ones.
-- Never paste output captured from a real Vault, OpenBao or 1Password server.
+- Never paste output captured from a real Vault, OpenBao, 1Password or Bitwarden
+  server, or from the Bitwarden CLI.
   Write the smallest response the test needs by hand.
 
 If a scanner reports a fixture, change the fixture; do not suppress the finding
@@ -302,7 +332,7 @@ request that bumps the pinned SHA.
 
 ## Fuzzing
 
-Atheris targets in `fuzz/` exercise Vault Transit keys and timeout configuration, Vault secret paths (the request URL must stay under `path_prefix` and the KV mount), and 1Password reference paths and lookup errors.
+Atheris targets in `fuzz/` exercise Vault Transit keys and timeout configuration, Vault secret paths (the request URL must stay under `path_prefix` and the KV mount), 1Password reference paths and lookup errors, and Bitwarden collection paths, server addresses and Bitwarden CLI output.
 Each target combines malformed raw inputs with generated valid cases and
 checks semantic properties. Targets use only synthetic data and perform no
 network requests, secret lookups or notification delivery.
