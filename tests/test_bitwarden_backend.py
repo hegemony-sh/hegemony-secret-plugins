@@ -236,6 +236,14 @@ def test_config_rejects_bad_values(overrides, message):
         BitwardenConfig.from_dict({**CONFIG, **overrides})
 
 
+def test_an_address_the_url_parser_rejects_does_not_leak_its_credentials():
+    # urlsplit's own error quotes the whole netloc, user and password included.
+    with pytest.raises(ValueError, match="https://") as caught:
+        BitwardenConfig.from_dict({**CONFIG, "server_url": "https://user:pw@vault.test\uff0fx"})
+    assert "pw" not in str(caught.value)
+    assert caught.value.__context__ is None or "pw" not in str(caught.value.__context__)
+
+
 def test_master_password_keeps_its_whitespace():
     config = BitwardenConfig.from_dict({**CONFIG, "master_password": " spaced "})
     assert config.master_password == " spaced "
@@ -447,13 +455,47 @@ def test_write_replaces_the_fields_of_an_existing_secure_note(cli):
         fields=[{"type": 1, "name": "old", "value": "x"}],
     )
     backend = make(cli)
-    backend.write("Network/db", {"new": "y"})
+    backend.write("Network/db", {"notes": "kept", "new": "y"})
     (item,) = cli.items
     assert item["id"] == item_id
+    # The built-in notes stay built-in while the "notes" key is kept.
     assert item["notes"] == "kept"
+    assert item["fields"] == [{"type": 1, "name": "new", "value": "y", "linkedId": None}]
     assert item["favorite"] is True
     assert item["collectionIds"] == [NETWORK]
     assert backend.read("Network/db") == {"notes": "kept", "new": "y"}
+
+    backend.write("Network/db", {"notes": "changed", "new": "y"})
+    assert cli.items[0]["notes"] == "changed"
+    assert backend.read("Network/db") == {"notes": "changed", "new": "y"}
+
+
+def test_write_without_the_notes_key_removes_the_notes(cli):
+    cli.add("db", [NETWORK], notes="old text", fields=[{"type": 1, "name": "a", "value": "1"}])
+    backend = make(cli)
+
+    backend.write("Network/db", {"a": "1"})
+
+    assert cli.items[0]["notes"] is None
+    assert backend.read("Network/db") == {"a": "1"}
+
+
+def test_a_notes_custom_field_stays_a_custom_field(cli):
+    cli.add(
+        "db",
+        [NETWORK],
+        notes="hidden under the field",
+        fields=[{"type": 1, "name": "notes", "value": "field"}],
+    )
+    backend = make(cli)
+    assert backend.read("Network/db") == {"notes": "field"}
+
+    backend.write("Network/db", {"notes": "new"})
+    assert cli.items[0]["notes"] is None
+    assert backend.read("Network/db") == {"notes": "new"}
+
+    backend.write("Network/db", {"other": "x"})
+    assert backend.read("Network/db") == {"other": "x"}
 
 
 def test_write_refuses_items_that_are_not_secure_notes(cli):
@@ -505,6 +547,15 @@ def test_create_refuses_two_collections_with_the_same_name(cli):
 
     backend.write(f"{twin}/db", {"password": "x"})
     assert cli.items[0]["collectionIds"] == [twin]
+
+
+def test_a_create_the_cli_has_not_listed_yet_is_not_hidden_by_the_cache(cli):
+    backend = make(cli, settle_timeout=0.01, cache_ttl_seconds=3600)
+    cli.lag = 1_000_000
+    backend.write("Network/db", {"password": "x"})
+    cli._stale_left = 0  # bw catches up
+
+    assert "db" in backend.list("Network")
 
 
 def test_reads_see_each_change_while_the_cli_lists_old_data(cli):

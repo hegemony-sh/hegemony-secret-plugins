@@ -127,11 +127,16 @@ class BitwardenConfig:
             ValueError: If a required value is missing or a value is malformed.
         """
         server_url = _required(config, "server_url").strip().rstrip("/")
-        parts = urlsplit(server_url)
+        try:
+            parts = urlsplit(server_url)
+        except ValueError:
+            # The parser's message quotes the address, credentials included.
+            parts = None
         if (
+            parts is None
             # urlsplit drops tabs and newlines before it parses, but the address is
             # used as given: refuse any whitespace or control character in it.
-            any(character.isspace() or not character.isprintable() for character in server_url)
+            or any(character.isspace() or not character.isprintable() for character in server_url)
             or parts.scheme != "https"
             or not parts.hostname
             or parts.username is not None
@@ -560,6 +565,8 @@ class BitwardenBackend:
                 name,
                 self._settle_timeout,
             )
+            # That snapshot lacks the item: do not let list() serve it.
+            self._snapshot = None
 
     def _update(self, item: _Item, data: Mapping[str, Any]) -> None:
         if item.type != _ITEM_SECURE_NOTE:
@@ -569,18 +576,33 @@ class BitwardenBackend:
                 "Hegemony-managed Secure Note; refusing to replace its fields. "
                 "Update it in Bitwarden directly."
             )
-        # Everything but the custom fields is sent back as it came.
+        # A read shows the built-in notes as the "notes" key, so they are part of the
+        # mapping being replaced: they stay where they are while that key does, and
+        # go when it goes. Everything else but the custom fields is sent back as is.
+        custom = {name: str(value) for name, value in data.items()}
+        notes = None
+        if (
+            custom.get("notes")
+            and "notes" not in self._custom_values(item)
+            and _text(item.raw.get("notes"))
+        ):
+            notes = custom.pop("notes")
         self._cli.request(
-            "PUT", f"/object/item/{item.id}", body={**item.raw, "fields": self._custom_fields(data)}
+            "PUT",
+            f"/object/item/{item.id}",
+            body={**item.raw, "notes": notes, "fields": self._custom_fields(custom)},
         )
+
         # For a user who may only view the item, older CLIs save just its folder and
         # favourite flag, and still report success. Read it back to be sure, giving
         # the CLI time to list the change.
-        expected = {name: str(value) for name, value in data.items()}
-
         def saved(snapshot: _Snapshot) -> bool:
             current = next((i for i in snapshot.items if i.id == item.id), None)
-            return current is not None and self._custom_values(current) == expected
+            return (
+                current is not None
+                and self._custom_values(current) == custom
+                and (_text(current.raw.get("notes")) or None) == notes
+            )
 
         if not self._wait_until(saved):
             raise BitwardenCliError(

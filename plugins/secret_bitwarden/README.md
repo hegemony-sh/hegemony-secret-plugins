@@ -136,7 +136,9 @@ raises `ValueError`.
   collection, the one with the longest name gets the item.
 - `write` to an existing Secure Note replaces its custom fields with the written
   ones (replace, not merge: the host deletes a key by writing the reduced
-  mapping). Its name, notes and collections are left alone. The plugin then reads
+  mapping). Its name and collections are left alone. Its built-in notes are
+  read as the `notes` key, so they follow that key: they keep their place while
+  the key stays, change with it, and are cleared when it is removed. The plugin then reads
   the item back: for a user who may only view it, some `bw` releases report
   success but save nothing, and the plugin raises an error instead.
 - Bitwarden keeps the previous values of changed hidden fields in the item's
