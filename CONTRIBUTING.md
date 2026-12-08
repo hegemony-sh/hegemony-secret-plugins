@@ -282,8 +282,9 @@ beforehand what a release would bump.
 The workflow first lists the packages to release (`scripts/release_scope.py`):
 those with a releasable commit (see the table below) that touches the
 package's directory since the last tag, plus every plugin when the SDK is one
-of them, because each plugin pins the SDK's exact version. A `fix(ci)` or any
-commit outside the package directories releases nothing. When no package
+of them, because each plugin pins the SDK's exact version. The paths decide,
+not the scope: a commit that changes only files outside the package
+directories, such as a `fix(ci)` touching only workflows, releases nothing. When no package
 qualifies the run stops there. Otherwise it calls the shared
 `plugin-release.yml` release workflow of the Hegemony organization, pinned by
 commit in `.github/workflows/release.yml`, which runs
