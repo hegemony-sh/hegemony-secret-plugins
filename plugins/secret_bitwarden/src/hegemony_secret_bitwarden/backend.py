@@ -43,6 +43,49 @@ DEFAULT_BW_PATH = "bw"
 DEFAULT_SETTLE_TIMEOUT_SECONDS = 15.0
 _SETTLE_POLL_SECONDS = 0.25
 
+# The Bitwarden server refuses a custom field whose name or value is longer than
+# 5000 characters once encrypted, and notes longer than 10000. Vaultwarden does
+# not check, but a secret should fit wherever it may be moved.
+_MAX_ENCRYPTED_FIELD = 5000
+_MAX_ENCRYPTED_NOTES = 10000
+
+
+def _check_length(name: str, value: str, limit: int) -> None:
+    if _encrypted_length(value) > limit:
+        # Never the value itself: it is the secret.
+        raise ValueError(
+            f"Bitwarden secret value for key {name!r} is too long: Bitwarden "
+            f"stores at most {_max_plain_bytes(limit)} bytes (UTF-8) in it"
+        )
+
+
+def _check_lengths(fields: Mapping[str, str]) -> None:
+    """Refuse a custom field value Bitwarden would not store."""
+    for name, value in fields.items():
+        _check_length(name, value, _MAX_ENCRYPTED_FIELD)
+
+
+def _encrypted_length(text: str) -> int:
+    """How long ``text`` is once encrypted: ``2.<iv>|<data>|<mac>``, each in base64.
+
+    AES-CBC pads the UTF-8 bytes to the next 16-byte block; the IV is 16 bytes and
+    the HMAC 32.
+    """
+    padded = (len(text.encode()) // 16 + 1) * 16
+    return len("2.") + 24 + len("|") + 4 * -(-padded // 3) + len("|") + 44
+
+
+def _max_plain_bytes(limit: int) -> int:
+    """The longest UTF-8 text, in bytes, whose encrypted form fits in ``limit``."""
+    size = 0
+    while _encrypted_length("x" * (size + 1)) <= limit:
+        size += 1
+    return size
+
+
+#: The longest secret value, in UTF-8 bytes, Bitwarden stores in one field.
+MAX_VALUE_BYTES = _max_plain_bytes(_MAX_ENCRYPTED_FIELD)
+
 _ITEM_LOGIN = 1
 _ITEM_SECURE_NOTE = 2
 _ITEM_SSH_KEY = 5
@@ -502,14 +545,22 @@ class BitwardenBackend:
 
         Raises:
             ValueError: If ``path`` is malformed or ambiguous, no collection matches,
-                a key is not a non-empty string, or the existing item is not a
-                Secure Note.
+                a key is not a non-empty string, a key or value is longer than
+                Bitwarden stores (:data:`MAX_VALUE_BYTES`), or the existing item is
+                not a Secure Note.
             BitwardenCliError: If Bitwarden refuses the change, or does not save it
                 (read-only access).
         """
-        for name in data:
+        for name, value in data.items():
             if not isinstance(name, str) or not name:
                 raise ValueError("Bitwarden secret keys must be non-empty strings")
+            if _encrypted_length(name) > _MAX_ENCRYPTED_FIELD:
+                raise ValueError(
+                    f"Bitwarden secret key is too long: at most {MAX_VALUE_BYTES} bytes"
+                )
+            # The longest any value may be; once it is known whether "notes" goes
+            # to the built-in notes or a custom field, _check_lengths decides.
+            _check_length(name, str(value), _MAX_ENCRYPTED_NOTES)
         with self._lock:
             snapshot = self._refresh()
             item = self._find(snapshot, path)
@@ -524,6 +575,8 @@ class BitwardenBackend:
             # On success the snapshot is the one that showed the change: keep it.
 
     def _create(self, snapshot: _Snapshot, path: str, data: Mapping[str, Any]) -> None:
+        # A new item keeps every key, "notes" included, in a custom field.
+        _check_lengths({name: str(value) for name, value in data.items()})
         candidates = split_candidates(path, snapshot.collections)
         if not candidates:
             raise ValueError(
@@ -557,9 +610,14 @@ class BitwardenBackend:
             },
         )
         item_id = _mapping(created).get("id")
-        if isinstance(item_id, str) and not self._wait_until(
-            lambda snapshot: any(i.id == item_id for i in snapshot.items)
-        ):
+        written = {name: str(value) for name, value in data.items()}
+
+        # The CLI can list a new item before it lists all its fields: wait for both.
+        def listed(snapshot: _Snapshot) -> bool:
+            current = next((i for i in snapshot.items if i.id == item_id), None)
+            return current is not None and self._custom_values(current) == written
+
+        if isinstance(item_id, str) and not self._wait_until(listed):
             logger.warning(
                 "Bitwarden CLI did not list the new item %r within %g s",
                 name,
@@ -587,6 +645,7 @@ class BitwardenBackend:
             and _text(item.raw.get("notes"))
         ):
             notes = custom.pop("notes")
+        _check_lengths(custom)
         self._cli.request(
             "PUT",
             f"/object/item/{item.id}",

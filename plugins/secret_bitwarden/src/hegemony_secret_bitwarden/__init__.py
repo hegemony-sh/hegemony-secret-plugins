@@ -27,6 +27,7 @@ from .backend import (
     DEFAULT_BW_PATH,
     DEFAULT_CACHE_TTL_SECONDS,
     DEFAULT_TIMEOUT_SECONDS,
+    MAX_VALUE_BYTES,
     BitwardenBackend,
     BitwardenConfig,
 )
@@ -132,6 +133,7 @@ def register(registry: SecretBackendRegistry) -> None:
 
 
 __all__ = [
+    "MAX_VALUE_BYTES",
     "MIN_BW_VERSION",
     "BitwardenBackend",
     "BitwardenCliError",
