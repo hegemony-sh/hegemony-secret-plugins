@@ -69,6 +69,10 @@ class FakeCli:
         self.lag = 0
         self._stale: list[dict[str, Any]] = []
         self._stale_left = 0
+        # The CLI can list a new item before its fields: the next
+        # ``fields_lag`` listings after a create show the new item without them.
+        self.fields_lag = 0
+        self._bare: dict[str, int] = {}
         self._ids = (f"i0000000-0000-4000-8000-{n:012d}" for n in itertools.count(1))
 
     def add(self, name: str, collections: list[str], **extra: Any) -> str:
@@ -109,8 +113,14 @@ class FakeCli:
             if self._stale_left:
                 self._stale_left -= 1
                 items = self._stale
-            data = [i for i in items if i["organizationId"] == org and not i.get("deletedDate")]
-            return {"object": "list", "data": copy.deepcopy(data)}
+            data = copy.deepcopy(
+                [i for i in items if i["organizationId"] == org and not i.get("deletedDate")]
+            )
+            for item in data:
+                if self._bare.get(item["id"]):
+                    self._bare[item["id"]] -= 1
+                    item["fields"] = []
+            return {"object": "list", "data": data}
         if self.refuse_writes and method in ("POST", "PUT", "DELETE"):
             raise BitwardenCliError("Bitwarden CLI: You do not have permission to edit this.")
         if self.lag and method in ("POST", "PUT", "DELETE") and not self._stale_left:
@@ -119,6 +129,8 @@ class FakeCli:
         if (method, path) == ("POST", "/object/item"):
             item = {**copy.deepcopy(body), "id": next(self._ids), "object": "item"}
             self.items.append(item)
+            if self.fields_lag:
+                self._bare[item["id"]] = self.fields_lag
             return item
         if path.startswith("/object/item/"):
             item_id = path.rsplit("/", 1)[1]
@@ -610,6 +622,15 @@ def test_reads_see_each_change_while_the_cli_lists_old_data(cli):
     backend.write("Network/db", {"password": "again"})
     assert backend.read("Network/db") == {"password": "again"}
     assert len(cli.items) == 2  # the trashed one and the new one, no duplicate
+
+
+def test_a_create_waits_until_the_cli_lists_the_new_fields(cli):
+    cli.fields_lag = 3
+    backend = make(cli)
+
+    backend.write("Network/db", {"username": "admin", "old": "x"})
+
+    assert backend.read("Network/db") == {"username": "admin", "old": "x"}
 
 
 def test_a_change_the_cli_never_lists_only_warns(cli, caplog):

@@ -610,9 +610,14 @@ class BitwardenBackend:
             },
         )
         item_id = _mapping(created).get("id")
-        if isinstance(item_id, str) and not self._wait_until(
-            lambda snapshot: any(i.id == item_id for i in snapshot.items)
-        ):
+        written = {name: str(value) for name, value in data.items()}
+
+        # The CLI can list a new item before it lists all its fields: wait for both.
+        def listed(snapshot: _Snapshot) -> bool:
+            current = next((i for i in snapshot.items if i.id == item_id), None)
+            return current is not None and self._custom_values(current) == written
+
+        if isinstance(item_id, str) and not self._wait_until(listed):
             logger.warning(
                 "Bitwarden CLI did not list the new item %r within %g s",
                 name,
