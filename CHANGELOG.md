@@ -1,3 +1,10 @@
+## [0.4.1](https://github.com/hegemony-sh/hegemony-secret-plugins/compare/v0.4.0...v0.4.1) (2026-12-08)
+
+### Bug Fixes
+
+* **1password:** keep waiting when a settle check fails ([98c0f03](https://github.com/hegemony-sh/hegemony-secret-plugins/commit/98c0f03a182b339576b34e734348df3bbfc5f21f))
+* **1password:** wait for Connect to show each write before returning ([066d952](https://github.com/hegemony-sh/hegemony-secret-plugins/commit/066d952ac6df491db0910012bcd5bcc29593b5cf))
+
 ## [0.4.0](https://github.com/hegemony-sh/hegemony-secret-plugins/compare/v0.3.8...v0.4.0) (2026-12-07)
 
 ### Features
