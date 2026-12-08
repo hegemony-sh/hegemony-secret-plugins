@@ -213,6 +213,9 @@ class _LaggingConnect:
         self.items: dict[str, MagicMock] = {}  # what reads see
         self._pending: list[tuple[int, Any]] = []
         self.reads = 0
+        self.failures = 0  # how many reads fail with ``failure`` next
+        self.failures_after_change = 0  # ... set on each update and delete
+        self.failure: Exception = RuntimeError("connection reset")
 
     def _apply_due(self) -> None:
         self.reads += 1
@@ -228,9 +231,15 @@ class _LaggingConnect:
         from onepasswordconnectsdk.errors import FailedToRetrieveItemException
 
         self._apply_due()
+        if self.failures:
+            self.failures -= 1
+            raise self.failure
         for stored in self.items.values():
             if item in (stored.id, stored.title):
-                return stored
+                # A copy, as a real server sends: changing it changes nothing stored.
+                answer = MagicMock(id=stored.id, title=stored.title, category=stored.category)
+                answer.fields, answer.version = list(stored.fields), stored.version
+                return answer
         raise FailedToRetrieveItemException("Found 0 items", status_code=404)
 
     def create_item(self, vault_id: str, item: Any) -> MagicMock:
@@ -243,10 +252,12 @@ class _LaggingConnect:
         stored = MagicMock(id=item_id, title=item.title, category="SECURE_NOTE")
         stored.fields, stored.version = item.fields, item.version + 1
         self.later(lambda: self.items.__setitem__(item_id, stored))
+        self.failures = self.failures_after_change
         return stored
 
     def delete_item(self, item_id: str, vault_id: str) -> None:
         self.later(lambda: self.items.pop(item_id))
+        self.failures = self.failures_after_change
 
 
 def _lagging_backend(lag: int, settle_timeout: float = 5) -> tuple[Any, _LaggingConnect]:
@@ -284,6 +295,27 @@ def test_connect_write_right_after_create_updates_instead_of_duplicating(no_slee
     backend.write("Engineering/Database", {"password": "second"})
 
     assert list(server.items) == ["item-1"]
+
+
+@pytest.mark.parametrize("failure", ["server_error", "transport"])
+def test_connect_failed_settle_checks_keep_waiting(no_sleep, failure):
+    from onepasswordconnectsdk.errors import FailedToRetrieveItemException
+
+    backend, server = _lagging_backend(lag=3)
+    backend.write("Engineering/Database", {"password": "first"})
+    server.failure = (
+        FailedToRetrieveItemException("Unable to retrieve item. Received 503", status_code=503)
+        if failure == "server_error"
+        else ConnectionError("connection reset")
+    )
+
+    server.failures_after_change = 2
+
+    backend.write("Engineering/Database", {"password": "second"})
+    assert backend.read("Engineering/Database") == {"password": "second"}
+
+    backend.delete("Engineering/Database")  # the failed checks do not count as "gone"
+    assert backend.read("Engineering/Database") is None
 
 
 def test_connect_write_that_never_settles_only_warns(caplog):

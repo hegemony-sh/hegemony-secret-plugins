@@ -40,6 +40,8 @@ _FOUND_COUNT_PATTERN = re.compile(r"\bFound (\d+) (?:items|vaults)\b")
 # to look. The sync usually takes well under a second.
 DEFAULT_SETTLE_TIMEOUT_SECONDS = 15.0
 _SETTLE_POLL_SECONDS = 0.25
+# What a settle check sees when its lookup failed: neither the item nor its absence.
+_UNKNOWN = object()
 
 
 def _extract_status_code(exc: Exception) -> int | None:
@@ -309,17 +311,20 @@ class OnePasswordConnectBackend:
         )
 
     def _find(self, item: str, vault_id: str) -> Any:
-        """The item by title or id, or ``None``; a failed lookup also gives ``None``.
+        """The item by title or id; ``None`` if the server says it does not exist.
 
-        Only for checking that a write has settled: an error here must not turn a
-        write that worked into a failure.
+        Only for checking that a write has settled, so a failed lookup (a server
+        error, a dropped connection) gives :data:`_UNKNOWN` instead of raising: the
+        write itself has already succeeded. Callers keep waiting on it.
         """
         from onepasswordconnectsdk.errors import FailedToRetrieveItemException
 
         try:
             return self._client.get_item(item, vault_id)
-        except FailedToRetrieveItemException:
-            return None
+        except FailedToRetrieveItemException as exc:
+            return None if _is_not_found(exc) else _UNKNOWN
+        except Exception:  # noqa: BLE001 - transport errors escape the SDK unwrapped
+            return _UNKNOWN
 
     def _wait_until(self, settled: Callable[[], bool], what: str) -> None:
         """Wait until the Connect server's local copy shows a write.
