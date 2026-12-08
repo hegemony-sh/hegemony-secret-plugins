@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import ssl
 import threading
 import time
@@ -71,11 +72,22 @@ def scrub(text: str, secrets: Iterable[str]) -> str:
     return text
 
 
+def parse_json(response: httpx.Response) -> Any:
+    """The decoded JSON body, or ``None`` when it is not JSON.
+
+    A body nested too deeply for the decoder counts as not JSON: the server, or
+    something between it and us, must not be able to crash the caller.
+    """
+    try:
+        return response.json()
+    except (ValueError, RecursionError):
+        return None
+
+
 def server_message(response: httpx.Response) -> str:
     """The ``message`` of an Infisical error body, or a short note on what came back."""
-    try:
-        body = response.json()
-    except ValueError:
+    body = parse_json(response)
+    if body is None:
         return "no JSON error body"
     if isinstance(body, Mapping):
         message = body.get("message")
@@ -100,10 +112,7 @@ def token_rejected(response: httpx.Response) -> bool:
         return True
     if response.status_code != 403:
         return False
-    try:
-        body = response.json()
-    except ValueError:
-        return False
+    body = parse_json(response)
     return isinstance(body, Mapping) and body.get("error") == "TokenError"
 
 
@@ -114,7 +123,7 @@ def retry_after(response: httpx.Response) -> float:
         seconds = float(value)
     except ValueError:
         seconds = 1.0
-    if seconds != seconds:  # NaN
+    if math.isnan(seconds):
         seconds = 1.0
     return min(max(seconds, 0.5), MAX_RETRY_AFTER_SECONDS)
 
@@ -315,10 +324,7 @@ class InfisicalClient:
 
     @staticmethod
     def _json(response: httpx.Response, what: str) -> dict[str, Any]:
-        try:
-            body = response.json()
-        except ValueError:
-            body = None
+        body = parse_json(response)
         if not isinstance(body, dict):
             raise InfisicalError(
                 f"Infisical {what} returned an unexpected body (HTTP {response.status_code})",

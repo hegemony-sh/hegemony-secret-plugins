@@ -924,6 +924,16 @@ def test_retry_after_is_bounded():
     assert retry_after(response("Wed, 21 Oct 2015 07:28:00 GMT")) == 1.0
 
 
+@pytest.mark.parametrize("status", [200, 400, 403])
+def test_a_body_nested_too_deeply_is_an_error_not_a_crash(server, backend, status):
+    deep = b"[" * 100_000 + b"]" * 100_000
+    server.scripted[("GET", "/api/v4/secrets")] = [
+        httpx.Response(status, content=deep, headers={"Content-Type": "application/json"})
+    ]
+    with pytest.raises(InfisicalError):
+        backend.read("db")
+
+
 def test_redirects_are_not_followed(server, backend):
     server.scripted[("GET", "/api/v4/secrets")] = [
         httpx.Response(307, headers={"Location": "https://elsewhere.example.test/"})
