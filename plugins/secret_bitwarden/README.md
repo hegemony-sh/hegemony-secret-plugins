@@ -150,7 +150,7 @@ raises `ValueError`.
   that keeps an item's existing built-in notes in place (see above): they hold
   up to 7439 bytes. A `notes` key stored as a custom field, as on every new
   item, has the 3695-byte limit. A `write` over the limit is refused before
-  anything is sent. Vaultwarden does not check, but the plugin applies the
+  any change reaches the vault (it may still sync first). Vaultwarden does not check, but the plugin applies the
   same limits there, so a secret fits wherever it moves.
 - `write` to an item of any other type is refused. Hegemony does not manage
   those items, and their secrets live in built-in fields the plugin does not
