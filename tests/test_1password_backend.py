@@ -253,7 +253,9 @@ class _LaggingConnect:
         stored.fields, stored.version = item.fields, item.version + 1
         self.later(lambda: self.items.__setitem__(item_id, stored))
         self.failures = self.failures_after_change
-        return stored
+        # The answer echoes the request, version included: it does not say which
+        # version the server's local copy will show.
+        return item
 
     def delete_item(self, item_id: str, vault_id: str) -> None:
         self.later(lambda: self.items.pop(item_id))
