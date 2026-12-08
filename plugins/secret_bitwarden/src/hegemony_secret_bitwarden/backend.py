@@ -195,11 +195,14 @@ class Cli(Protocol):
         *,
         query: Mapping[str, str] | None = None,
         body: Any = None,
-    ) -> Any: ...
+    ) -> Any:
+        """Send one request to ``bw serve`` and return its ``data`` member."""
 
-    def restart(self) -> None: ...
+    def restart(self) -> None:
+        """Stop the CLI process and start it again on the next request."""
 
-    def close(self) -> None: ...
+    def close(self) -> None:
+        """Stop the CLI process and remove its private directory."""
 
 
 @dataclass(frozen=True, repr=False)
