@@ -229,9 +229,11 @@ a scope is optional and free-form (lower-case letters, digits and single dashes,
 at most 20 characters, comma-separated).
 
 The commit type matters more here than in most projects, because **commits
-decide releases**: at the next release, a `fix`, `perf`, `revert` or `feat`
-commit publishes a new version of each package whose directory it touches, and
-the other types publish nothing. The table under
+decide releases**: at the next release, a `fix`, `perf` or `feat` commit, or a
+revert, publishes a new version of each package whose directory it touches, and
+the other types publish nothing. A revert counts only when its message carries
+the `This reverts commit <sha>.` line that `git revert` writes; a bare
+`revert:` header releases nothing. The table under
 [Releasing](#releasing) lists them. Use `docs`, `ci`, `test`, `refactor` and
 `chore` for changes that must not ship, and `fix` or `feat` only for a change to
 the packages themselves.
@@ -310,7 +312,7 @@ fails fast with a clear message when the key is empty.
 
 | Commits since the last tag (touching a package) | Release |
 |---|---|
-| `fix`, `perf`, `revert` | patch |
+| `fix`, `perf`, a revert with its `This reverts commit <sha>.` line | patch |
 | `feat` | minor |
 | breaking change (`feat!:`, `fix!:` or a `BREAKING CHANGE:` footer) | **minor, while the major is 0** |
 | `chore`, `docs`, `ci`, `test`, `refactor`, `build`, `style` | none |

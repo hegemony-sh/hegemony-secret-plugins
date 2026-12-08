@@ -325,8 +325,9 @@ not bump versions or push tags by hand.
 
 - Read [Contributing](CONTRIBUTING.md) first. Every commit needs a DCO sign-off
   (`git commit -s`) and follows Conventional Commits, because commits drive
-  releases: a `feat`, `fix`, `perf` or `revert` commit touching a package
-  publishes a new version of it at the next release.
+  releases: a `feat`, `fix` or `perf` commit, or a `git revert` (with its
+  `This reverts commit <sha>.` line), touching a package publishes a new
+  version of it at the next release.
 - Report vulnerabilities privately, as [SECURITY.md](SECURITY.md) describes, and
   do not open public issues for them.
 - Participation is governed by the [Code of Conduct](CODE_OF_CONDUCT.md).
