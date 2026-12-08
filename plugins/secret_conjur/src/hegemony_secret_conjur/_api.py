@@ -69,7 +69,7 @@ def _server_message(response: httpx.Response) -> str:
     """Conjur's own error message from a response, shortened; ``""`` if it has none."""
     try:
         body = response.json()
-    except ValueError:
+    except (ValueError, RecursionError):  # not JSON, or nested too deeply to decode
         return ""
     error = body.get("error") if isinstance(body, Mapping) else None
     message = error.get("message") if isinstance(error, Mapping) else None

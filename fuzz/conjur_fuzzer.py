@@ -80,7 +80,7 @@ def test_one_input(data: bytes) -> None:
     raw = fdp.ConsumeUnicodeNoSurrogates(2048)
     try:
         body = json.loads(raw)
-    except ValueError:
+    except (ValueError, RecursionError):  # the plugin catches both the same way
         body = raw
     try:
         page = parse_variable_page(body, "acme")
@@ -97,7 +97,8 @@ def test_one_input(data: bytes) -> None:
     except ValueError:
         pass
     else:
-        assert config.url.startswith("https://") or (insecure and config.url.startswith("http://"))
+        scheme = config.url.split(":", 1)[0].lower()
+        assert scheme == "https" or (insecure and scheme == "http")
         assert "@" not in config.url.split("/", 3)[2]
         assert "fuzz-api-key" not in repr(config)
 

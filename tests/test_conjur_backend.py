@@ -407,6 +407,29 @@ def test_read_without_execute_is_a_permission_error(
     assert "hunter2" not in str(caught.value)
 
 
+def test_a_login_that_may_update_but_not_read_still_writes(
+    server: FakeConjur, backend: ConjurBackend
+) -> None:
+    server.declare("hegemony/db/password", "hunter2")
+    server.can_execute = False
+
+    backend.write("db", {"password": "rotated"})
+
+    assert server.variables["hegemony/db/password"][-1] == "rotated"
+
+
+@pytest.mark.parametrize("status", [200, 500])
+def test_a_listing_nested_too_deeply_is_an_error_not_a_crash(
+    server: FakeConjur, backend: ConjurBackend, status: int
+) -> None:
+    deep = b"[" * 100_000 + b"]" * 100_000
+    server.fail_with["/resources/"] = httpx.Response(
+        status, content=deep, headers={"Content-Type": "application/json"}
+    )
+    with pytest.raises(ConjurError):
+        backend.list("")
+
+
 def test_read_of_binary_data_is_an_error(server: FakeConjur, backend: ConjurBackend) -> None:
     server.declare("hegemony/db/blob", "x")
     server.fail_with["/secrets/acme/variable/hegemony/db/blob"] = httpx.Response(

@@ -351,7 +351,7 @@ class ConjurBackend:
             )
             try:
                 body = response.json()
-            except ValueError:
+            except (ValueError, RecursionError):  # nested too deeply counts as invalid
                 raise ConjurError(
                     "Conjur answered the variable listing with invalid JSON"
                 ) from None
@@ -396,6 +396,17 @@ class ConjurBackend:
                 f"Conjur variable {self._prefix + relative_id!r} holds binary data, not "
                 "UTF-8 text; Hegemony secrets are text"
             ) from None
+
+    def _current_value(self, relative_id: str) -> str | None:
+        """The value to compare a write with; ``None`` when the login may not read it.
+
+        A login with ``update`` but no ``execute`` may set a variable it cannot
+        read: then every value counts as changed and is stored.
+        """
+        try:
+            return self._fetch(relative_id)
+        except ConjurPermissionError:
+            return None
 
     def _store(self, relative_id: str, value: str) -> None:
         response = self._api.request("POST", self._secret_url(relative_id), content=value.encode())
@@ -502,7 +513,7 @@ class ConjurBackend:
             )
         for key, value in wanted.items():
             relative_id = f"{base}/{key}"
-            if existing.get(key) and self._fetch(relative_id) == value:
+            if existing.get(key) and self._current_value(relative_id) == value:
                 continue
             self._store(relative_id, value)
         if removed:
