@@ -642,7 +642,7 @@ def test_a_failed_write_never_repeats_its_arguments(backend: BitwardenSmBackend,
 @pytest.fixture
 def sleeps(monkeypatch: pytest.MonkeyPatch) -> list[float]:
     waited: list[float] = []
-    monkeypatch.setattr("hegemony_secret_bitwarden_sm._bws.time.sleep", waited.append)
+    monkeypatch.setattr("hegemony_secret_bitwarden_sm._bws._sleep", waited.append)
     return waited
 
 

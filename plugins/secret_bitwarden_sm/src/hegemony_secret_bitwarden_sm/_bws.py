@@ -65,6 +65,9 @@ MAX_RATE_LIMIT_RETRIES = 2
 MAX_RETRY_AFTER_SECONDS = 60.0
 # Only the forms the CLI reports an HTTP status in, so that an argument it echoes
 # back ("unexpected argument '429'") is not taken for one.
+# The rate-limit wait, by itself so tests can replace it without touching the
+# time.sleep that subprocess may use while it waits for bws.
+_sleep = time.sleep
 _RATE_LIMIT_PATTERN = re.compile(r"\[429 Too Many Requests\]|status code 429\b", re.IGNORECASE)
 _RETRY_AFTER_PATTERN = re.compile(r"try again in (\d+(?:\.\d+)?)\s*(ms|s|m|h)?\b", re.IGNORECASE)
 _PERMISSION_PATTERN = re.compile(r"status code 403|access denied|forbidden", re.IGNORECASE)
@@ -315,7 +318,7 @@ class Bws:
                 logger.info(
                     "Bitwarden Secrets Manager rate limit hit; retrying in %.0f s", limited.wait
                 )
-                time.sleep(limited.wait)
+                _sleep(limited.wait)
         raise AssertionError("unreachable")  # pragma: no cover
 
     def _run(
