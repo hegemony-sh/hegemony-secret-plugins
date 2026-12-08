@@ -111,6 +111,11 @@ tasks:
     cmds:
       - uv run pytest tests/integration/test_infisical_integration.py -v --tb=short
 
+  test:integration:bitwarden-sm:
+    desc: "Run the Bitwarden Secrets Manager plugin against a bitwarden.com test project through bws. Needs HEGEMONY_IT_BWS_ACCESS_TOKEN and HEGEMONY_IT_BWS_PROJECT_ID (HEGEMONY_IT_BWS_SERVER_URL and HEGEMONY_IT_BWS_PATH optional); without them every test skips"
+    cmds:
+      - uv run pytest tests/integration/test_bitwarden_sm_integration.py -v --tb=short
+
   test:integration:onepassword:
     desc: "Run the 1Password plugin against a real test vault. Needs HEGEMONY_IT_OP_SERVICE_ACCOUNT_TOKEN and HEGEMONY_IT_OP_VAULT"
     cmds:
@@ -146,6 +151,7 @@ tasks:
       - task: test:integration:vaultwarden
       - task: test:integration:conjur
       - task: test:integration:infisical
+      - task: test:integration:bitwarden-sm
 
   reuse:lint:
     desc: Verify REUSE 3.3 SPDX compliance

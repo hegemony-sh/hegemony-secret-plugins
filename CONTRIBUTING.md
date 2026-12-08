@@ -62,8 +62,9 @@ Licensing questions: [contact@hegemony.sh](mailto:contact@hegemony.sh).
 You need Python 3.11 or newer (CI runs 3.14, the version the Hegemony images run) and [uv](https://docs.astral.sh/uv/);
 [Task](https://taskfile.dev/) is optional. You do not need a checkout of the
 Hegemony platform, and no Vault, OpenBao, 1Password, Bitwarden, Conjur or
-Infisical server, nor the Bitwarden CLI: the unit tests mock the clients, and
-stand in small fakes for `bw` and for Infisical's API.
+Infisical server, nor the Bitwarden CLIs: the unit tests mock the clients, and
+stand in small fakes for `bw`, for `bws` (`tests/fake_bws.py`, which the shared
+contract suite also runs against) and for Infisical's API.
 
 ```bash
 git clone https://github.com/hegemony-sh/hegemony-secret-plugins.git
@@ -217,6 +218,23 @@ HEGEMONY_IT_INFISICAL_SITE_URL=https://app.infisical.com HEGEMONY_IT_INFISICAL_C
   HEGEMONY_IT_INFISICAL_ENVIRONMENT=dev task test:integration:infisical-cloud
 ```
 
+The Bitwarden Secrets Manager tests run against bitwarden.com only: Vaultwarden
+does not implement Secrets Manager, and a self-hosted Bitwarden server needs an
+Enterprise licence for it. They use a machine account made for them, with
+*Can read, write* access to one project that holds only test data; they write
+under the key prefix `hegemony-it/` and clear what runs that died left there.
+CI keeps the account's access token in the `integration-saas` environment as
+the `BWS_ACCESS_TOKEN` secret, with the `BWS_PROJECT_ID` and, optionally,
+`BWS_SERVER_URL` (default `https://vault.bitwarden.com`) variables; the nightly
+job installs a pinned `bws` release, checks its SHA-256, and skips with a notice
+until the account is set. To run them yourself, with `bws` on the PATH (or
+`HEGEMONY_IT_BWS_PATH` set):
+
+```bash
+HEGEMONY_IT_BWS_ACCESS_TOKEN=... HEGEMONY_IT_BWS_PROJECT_ID=... \
+  task test:integration:bitwarden-sm
+```
+
 ## Commits and pull requests
 
 Use [Conventional Commits](https://www.conventionalcommits.org/) for every
@@ -252,7 +270,7 @@ server.
   ranges of RFC 1918 for addresses.
 - Use made-up people and organizations (`alice`, `acme`), never real ones.
 - Never paste output captured from a real Vault, OpenBao, 1Password, Bitwarden
-  Conjur or Infisical server, or from the Bitwarden CLI.
+  Conjur or Infisical server, or from the Bitwarden CLIs (`bw`, `bws`).
   Write the smallest response the test needs by hand.
 
 If a scanner reports a fixture, change the fixture; do not suppress the finding
@@ -360,7 +378,7 @@ request that bumps the pinned SHA.
 
 ## Fuzzing
 
-Atheris targets in `fuzz/` exercise Vault Transit keys and timeout configuration, Vault secret paths (the request URL must stay under `path_prefix` and the KV mount), 1Password reference paths and lookup errors, Bitwarden collection paths, server addresses and Bitwarden CLI output, Conjur secret paths and keys, the policy text built from them, server addresses and variable listings, and Infisical folder-name encoding, secret names, value wrapping, site addresses and error bodies.
+Atheris targets in `fuzz/` exercise Vault Transit keys and timeout configuration, Vault secret paths (the request URL must stay under `path_prefix` and the KV mount), 1Password reference paths and lookup errors, Bitwarden collection paths, server addresses and Bitwarden CLI output, Bitwarden Secrets Manager keys, values, config and `bws` error output, Conjur secret paths and keys, the policy text built from them, server addresses and variable listings, and Infisical folder-name encoding, secret names, value wrapping, site addresses and error bodies.
 Each target combines malformed raw inputs with generated valid cases and
 checks semantic properties. Targets use only synthetic data and perform no
 network requests, secret lookups or notification delivery.

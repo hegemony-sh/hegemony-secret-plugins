@@ -11,6 +11,7 @@ from pathlib import Path
 
 SOURCES = {
     "bitwarden_fuzzer": "hegemony_secret_bitwarden._bw,hegemony_secret_bitwarden.backend",
+    "bitwarden_sm_fuzzer": "hegemony_secret_bitwarden_sm._bws,hegemony_secret_bitwarden_sm._mapping,hegemony_secret_bitwarden_sm.backend",
     "conjur_fuzzer": "hegemony_secret_conjur._api,hegemony_secret_conjur.backend",
     "infisical_fuzzer": "hegemony_secret_infisical._client,hegemony_secret_infisical._mapping,hegemony_secret_infisical.backend",
     "onepassword_fuzzer": "hegemony_secret_1password.connect_client,hegemony_secret_1password.service_account_client",
@@ -32,6 +33,29 @@ SEEDS = {
         "http://vault.example.com",
         "https://vault.example.com/?q#f",
         "9" * 5000 + ".1.1",
+    ],
+    # Raw bytes for FuzzedDataProvider: a path, a key and value, a raw value, a URL,
+    # an access token, CLI error output.
+    "bitwarden_sm_fuzzer": [
+        "orgs/acme/secrets/router.example-2",
+        "legacy store/core switch",
+        "-starts/with/a/dash",
+        "a//b/../c",
+        " trailing /x ",
+        "\u017elu\u0165/\U0001f40e",
+        '{"password":"hunter2","username":"admin"}',
+        '{"a": {"nested": 1}}',
+        "  leading and trailing  ",
+        "https://vault.bitwarden.eu",
+        "https://user:pw@vault.example.com",
+        "http://vault.example.com",
+        "0.11111111-2222-4333-8444-555555555555.secret:AAAAAAAAAAAAAAAAAAAAAA==",
+        "Error: \n   0: error in response: status code 404 Not Found: Resource not found.\n",
+        "99999999-0000-4000-8000-000000000000: access denied\nError: \n   0: Errors\n",
+        "error: unexpected argument '-x' found",
+        "bws 2.1.0",
+        "[" * 5000,
+        "x/" * 400,
     ],
     # Raw bytes for FuzzedDataProvider: a path, a key, a listing page, a URL.
     "conjur_fuzzer": [
