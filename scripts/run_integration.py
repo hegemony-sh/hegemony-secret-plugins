@@ -14,6 +14,7 @@ this script, so a run on a laptop is the run CI does.
     uv run python scripts/run_integration.py openbao --image openbao/openbao:2.7
     uv run python scripts/run_integration.py vaultwarden --image vaultwarden/server:1.37.5
     uv run python scripts/run_integration.py conjur --image cyberark/conjur:1.27.0
+    uv run python scripts/run_integration.py infisical --image infisical/infisical:v0.167.23
 
 The Bitwarden CLI only talks to https:// servers, so Vaultwarden gets a certificate
 made for the run, and its tests are told which CA file to trust.
@@ -21,6 +22,9 @@ made for the run, and its tests are told which CA file to trust.
 Conjur keeps its data in PostgreSQL: the script starts a database container next to
 it on a network of their own, creates the account at startup, and hands the tests
 the account's admin API key, read from the server with ``conjurctl``.
+
+Infisical needs PostgreSQL and Redis: they run as sidecar containers on a Docker
+network made for the run, and the server gets encryption keys made for the run.
 
 Extra arguments after ``--`` go to pytest::
 
@@ -33,6 +37,7 @@ import argparse
 import base64
 import json
 import os
+import secrets
 import ssl
 import subprocess
 import sys
@@ -55,6 +60,17 @@ POSTGRES_IMAGE = "postgres:17-alpine"
 
 
 @dataclass(frozen=True)
+class Sidecar:
+    """A service the server needs, reached on the run's network by ``alias``."""
+
+    alias: str
+    image: str
+    env: dict[str, str] = field(default_factory=dict)
+    # Run in the container until it succeeds before the server starts.
+    ready_cmd: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
 class Backend:
     """How to start one backend's dev server and what its tests are told."""
 
@@ -69,6 +85,9 @@ class Backend:
     # get the certificate's path in ca_env.
     tls: bool = False
     ca_env: str = ""
+    sidecars: tuple[Sidecar, ...] = ()
+    # Container variables set to a fresh random hex key for each run.
+    random_keys: tuple[str, ...] = ()
     # Arguments after the image name.
     command: tuple[str, ...] = ()
     # A PostgreSQL image to start next to the server, on a network of their own; the
@@ -140,6 +159,37 @@ BACKENDS: dict[str, Backend] = {
         },
         startup_timeout=180.0,
     ),
+    "infisical": Backend(
+        default_image="infisical/infisical:latest",
+        container_port=8080,
+        health_path="/api/status",
+        test_path="tests/integration/test_infisical_integration.py",
+        address_env="HEGEMONY_IT_INFISICAL_ADDR",
+        container_env={
+            "NODE_ENV": "production",
+            # The database lives only for the run, on the run's own network.
+            "DB_CONNECTION_URI": "postgres://infisical:infisical@db:5432/infisical",
+            "REDIS_URL": "redis://redis:6379",
+            "SITE_URL": "http://localhost:8080",
+            "TELEMETRY_ENABLED": "false",
+        },
+        random_keys=("ENCRYPTION_KEY", "AUTH_SECRET"),
+        sidecars=(
+            Sidecar(
+                alias="db",
+                image="postgres:14-alpine",
+                env={
+                    "POSTGRES_USER": "infisical",
+                    "POSTGRES_PASSWORD": "infisical",
+                    "POSTGRES_DB": "infisical",
+                },
+                ready_cmd=("pg_isready", "--username=infisical", "--host=127.0.0.1"),
+            ),
+            Sidecar(alias="redis", image="redis:7-alpine", ready_cmd=("redis-cli", "ping")),
+        ),
+        # The first start runs every database migration.
+        startup_timeout=300.0,
+    ),
 }
 
 
@@ -162,6 +212,24 @@ def _host_port(container: str, container_port: int) -> int:
         if binding.get("HostIp") in ("127.0.0.1", "0.0.0.0", ""):
             return int(binding["HostPort"])
     raise RuntimeError(f"container {container} publishes no port for {container_port}/tcp")
+
+
+def _wait_ready(container: str, command: tuple[str, ...], timeout_s: float) -> None:
+    deadline = time.monotonic() + timeout_s
+    while (remaining := deadline - time.monotonic()) > 0:
+        try:
+            result = subprocess.run(
+                ["docker", "exec", container, *command],
+                check=False,
+                capture_output=True,
+                timeout=remaining,
+            )
+        except subprocess.TimeoutExpired:
+            break
+        if result.returncode == 0:
+            return
+        time.sleep(1)
+    raise RuntimeError(f"{container} did not become ready in {timeout_s:.0f}s")
 
 
 def _make_certificate(directory: Path) -> Path:
@@ -223,6 +291,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--startup-timeout",
         type=float,
+        default=None,
         help="seconds to wait for the server (default: the backend's own, 60 for most)",
     )
     # Split off what follows "--" by hand: with a "*" positional, argparse before
@@ -240,6 +309,9 @@ def main(argv: list[str] | None = None) -> int:
     env_args: list[str] = []
     for key, value in backend.container_env.items():
         env_args += ["-e", f"{key}={value}"]
+    for key in backend.random_keys:
+        # 16 random bytes as hex: the shape Infisical's ENCRYPTION_KEY wants.
+        env_args += ["-e", f"{key}={secrets.token_hex(16)}"]
     for key in backend.random_key_env:
         env_args += ["-e", f"{key}={base64.b64encode(os.urandom(32)).decode()}"]
     with tempfile.TemporaryDirectory(prefix="hegemony-it-tls-") as tls_dir:
@@ -259,10 +331,15 @@ def _run(
     args: argparse.Namespace,
 ) -> int:
     container = f"hegemony-it-{name}-{uuid.uuid4().hex[:8]}"
-    startup_timeout = args.startup_timeout or backend.startup_timeout
+    startup_timeout = (
+        backend.startup_timeout if args.startup_timeout is None else args.startup_timeout
+    )
     network = database = ""
+    sidecars: list[str] = []
     if backend.postgres_image:
         network, database = f"{container}-net", f"{container}-db"
+    elif backend.sidecars:
+        network = container
     try:
         if backend.postgres_image:
             _start_postgres(backend.postgres_image, network, database, startup_timeout)
@@ -274,15 +351,40 @@ def _run(
                 # Trust authentication: the database is reachable only on this network.
                 f"DATABASE_URL=postgres://postgres@{database}/postgres",
             ]
+        elif backend.sidecars:
+            _docker("network", "create", network, capture=True)
+            env_args = [*env_args, "--network", network]
+        for sidecar in backend.sidecars:
+            sidecar_name = f"{container}-{sidecar.alias}"
+            sidecars.append(sidecar_name)
+            print(f"Starting {sidecar.image} as {sidecar_name}", flush=True)
+            sidecar_env = [arg for k, v in sidecar.env.items() for arg in ("-e", f"{k}={v}")]
+            _docker(
+                "run",
+                "--detach",
+                "--name",
+                sidecar_name,
+                "--network",
+                network,
+                "--network-alias",
+                sidecar.alias,
+                *sidecar_env,
+                sidecar.image,
+                capture=True,
+            )
+        for sidecar, sidecar_name in zip(backend.sidecars, sidecars, strict=True):
+            if sidecar.ready_cmd:
+                _wait_ready(sidecar_name, sidecar.ready_cmd, startup_timeout)
         return _run_server(
             container, backend, image, env_args, certificate, pytest_args, startup_timeout
         )
     finally:
-        if database:
-            # --volumes: also drop the anonymous data volume the postgres image declares.
-            subprocess.run(
-                ["docker", "rm", "--force", "--volumes", database], check=False, capture_output=True
-            )
+        # --volumes: also drop the anonymous data volumes the database images declare.
+        for name in [*sidecars, database]:
+            if name:
+                subprocess.run(
+                    ["docker", "rm", "--force", "--volumes", name], check=False, capture_output=True
+                )
         if network:
             subprocess.run(["docker", "network", "rm", network], check=False, capture_output=True)
 

@@ -35,6 +35,7 @@ members = [
     "plugins/secret_1password",
     "plugins/secret_bitwarden",
     "plugins/secret_conjur",
+    "plugins/secret_infisical",
 ]
 
 [tool.uv.sources]
@@ -43,6 +44,7 @@ hegemony-secret-vault = { workspace = true }
 hegemony-secret-1password = { workspace = true }
 hegemony-secret-bitwarden = { workspace = true }
 hegemony-secret-conjur = { workspace = true }
+hegemony-secret-infisical = { workspace = true }
 
 [tool.ruff]
 target-version = "py311"
@@ -61,6 +63,7 @@ known-first-party = [
     "hegemony_secret_1password",
     "hegemony_secret_bitwarden",
     "hegemony_secret_conjur",
+    "hegemony_secret_infisical",
 ]
 
 [tool.ruff.format]

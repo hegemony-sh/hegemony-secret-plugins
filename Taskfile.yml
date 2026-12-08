@@ -94,6 +94,23 @@ tasks:
     cmds:
       - uv run pytest tests/integration/test_bitwarden_integration.py -v --tb=short
 
+  test:integration:infisical:
+    desc: "Run the Infisical plugin against a self-hosted server (with PostgreSQL and Redis) in Docker. Usage: task test:integration:infisical IMAGE=infisical/infisical:v0.167.23"
+    cmds:
+      - uv run python scripts/run_integration.py infisical {{if .IMAGE}}--image {{.IMAGE}}{{end}}
+
+  test:integration:infisical-cloud:
+    desc: "Run the Infisical plugin against an Infisical Cloud test project. Needs HEGEMONY_IT_INFISICAL_SITE_URL, _CLIENT_ID, _CLIENT_SECRET, _PROJECT_ID and _ENVIRONMENT"
+    # Without these pytest skips every test, and the task would look green.
+    preconditions:
+      - sh: >-
+          test -n "$HEGEMONY_IT_INFISICAL_SITE_URL" && test -n "$HEGEMONY_IT_INFISICAL_CLIENT_ID" &&
+          test -n "$HEGEMONY_IT_INFISICAL_CLIENT_SECRET" && test -n "$HEGEMONY_IT_INFISICAL_PROJECT_ID" &&
+          test -n "$HEGEMONY_IT_INFISICAL_ENVIRONMENT"
+        msg: Set the HEGEMONY_IT_INFISICAL_* variables for the test project (see tests/integration/test_infisical_integration.py)
+    cmds:
+      - uv run pytest tests/integration/test_infisical_integration.py -v --tb=short
+
   test:integration:onepassword:
     desc: "Run the 1Password plugin against a real test vault. Needs HEGEMONY_IT_OP_SERVICE_ACCOUNT_TOKEN and HEGEMONY_IT_OP_VAULT"
     cmds:
@@ -128,6 +145,7 @@ tasks:
       - task: test:integration:openbao
       - task: test:integration:vaultwarden
       - task: test:integration:conjur
+      - task: test:integration:infisical
 
   reuse:lint:
     desc: Verify REUSE 3.3 SPDX compliance
