@@ -26,7 +26,7 @@ from hegemony_secret_bitwarden._bw import BitwardenCliError, BwServe, _last_line
 
 FAKE_BW = textwrap.dedent(
     """\
-    import http.server, json, os, socketserver, sys
+    import http.server, json, os, socket, socketserver, sys, time
 
     args = sys.argv[1:]
     with open(os.environ["FAKE_BW_LOG"], "a") as log:
@@ -55,6 +55,8 @@ FAKE_BW = textwrap.dedent(
             sys.exit(3)
 
         class Handler(http.server.BaseHTTPRequestHandler):
+            unlocked = False
+
             def log_message(self, *a):
                 pass
 
@@ -72,9 +74,24 @@ FAKE_BW = textwrap.dedent(
                 if self.headers.get("Host") != "localhost:8087":
                     self._answer({"success": False, "message": "bad host"})
                 elif self.path == "/status":
-                    status = "locked" if fail == "locked" else "unlocked"
+                    locked = fail == "locked" or (
+                        fail == "ignores-session" and not Handler.unlocked
+                    )
+                    status = "locked" if locked else "unlocked"
                     self._answer({"success": True, "data": {"template": {"status": status}}})
+                elif self.path == "/unlock":
+                    with open(os.environ["FAKE_BW_LOG"], "a") as log:
+                        log.write(json.dumps({"args": ["POST /unlock"]}) + "\\n")
+                    if fail == "ignores-session" and body == {"password": "pw"}:
+                        Handler.unlocked = True
+                        self._answer({"success": True, "data": {"raw": "session-key"}})
+                    else:
+                        self._answer({"success": False, "message": "Invalid master password."})
                 elif self.path == "/die":
+                    # As a crash can: the connection drops a moment before the
+                    # process is gone.
+                    self.request.shutdown(socket.SHUT_RDWR)
+                    time.sleep(0.3)
                     os._exit(1)
                 elif self.path == "/missing":
                     self._answer({"success": False, "message": "Not found."})
@@ -184,7 +201,10 @@ def test_a_dead_process_is_started_again(fake_bw):
         serve.close()
 
 
-def test_a_create_is_not_sent_again_when_the_process_dies_during_it(fake_bw):
+def test_a_create_is_not_sent_again_when_the_process_dies_during_it(fake_bw, monkeypatch):
+    # The fake drops the connection 0.3 s before it exits; a generous grace keeps a
+    # busy machine from turning that gap into a different error.
+    monkeypatch.setattr("hegemony_secret_bitwarden._bw._EXIT_GRACE_SECONDS", 10.0)
     serve = _serve(fake_bw)
     try:
         first = serve.request("GET", "/one")["pid"]
@@ -268,6 +288,17 @@ def test_a_cli_that_never_unlocks_times_out(fake_bw, monkeypatch):
     monkeypatch.setattr("hegemony_secret_bitwarden._bw._STARTUP_TIMEOUT_SECONDS", 1)
     with pytest.raises(BitwardenCliError, match=r"did not become ready in 1 s \(vault locked; "):
         _serve(fake_bw).request("GET", "/one")
+
+
+def test_a_serve_that_ignores_its_session_key_is_unlocked_through_the_api(fake_bw, monkeypatch):
+    monkeypatch.setenv("FAKE_BW_FAIL", "ignores-session")
+    monkeypatch.setattr("hegemony_secret_bitwarden._bw._UNLOCK_AFTER_SECONDS", 0.1)
+    serve = _serve(fake_bw)
+    try:
+        assert serve.request("GET", "/one")["path"] == "/one"
+    finally:
+        serve.close()
+    assert [c["args"][0] for c in _calls(fake_bw)][-2:] == ["serve", "POST /unlock"]
 
 
 def test_garbage_collection_stops_the_process(fake_bw):

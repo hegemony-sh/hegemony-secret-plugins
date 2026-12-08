@@ -69,6 +69,10 @@ class FakeCli:
         self.lag = 0
         self._stale: list[dict[str, Any]] = []
         self._stale_left = 0
+        # The CLI can list a new item before its fields: the next
+        # ``fields_lag`` listings after a create show the new item without them.
+        self.fields_lag = 0
+        self._bare: dict[str, int] = {}
         self._ids = (f"i0000000-0000-4000-8000-{n:012d}" for n in itertools.count(1))
 
     def add(self, name: str, collections: list[str], **extra: Any) -> str:
@@ -109,8 +113,14 @@ class FakeCli:
             if self._stale_left:
                 self._stale_left -= 1
                 items = self._stale
-            data = [i for i in items if i["organizationId"] == org and not i.get("deletedDate")]
-            return {"object": "list", "data": copy.deepcopy(data)}
+            data = copy.deepcopy(
+                [i for i in items if i["organizationId"] == org and not i.get("deletedDate")]
+            )
+            for item in data:
+                if self._bare.get(item["id"]):
+                    self._bare[item["id"]] -= 1
+                    item["fields"] = []
+            return {"object": "list", "data": data}
         if self.refuse_writes and method in ("POST", "PUT", "DELETE"):
             raise BitwardenCliError("Bitwarden CLI: You do not have permission to edit this.")
         if self.lag and method in ("POST", "PUT", "DELETE") and not self._stale_left:
@@ -119,6 +129,8 @@ class FakeCli:
         if (method, path) == ("POST", "/object/item"):
             item = {**copy.deepcopy(body), "id": next(self._ids), "object": "item"}
             self.items.append(item)
+            if self.fields_lag:
+                self._bare[item["id"]] = self.fields_lag
             return item
         if path.startswith("/object/item/"):
             item_id = path.rsplit("/", 1)[1]
@@ -242,6 +254,42 @@ def test_an_address_the_url_parser_rejects_does_not_leak_its_credentials():
         BitwardenConfig.from_dict({**CONFIG, "server_url": "https://user:pw@vault.test\uff0fx"})
     assert "pw" not in str(caught.value)
     assert caught.value.__context__ is None or "pw" not in str(caught.value.__context__)
+
+
+def test_the_longest_value_is_the_longest_the_server_accepts():
+    # Bitwarden's limit is on the encrypted form: "2.<iv>|<data>|<mac>" in base64.
+    assert backend_module.MAX_VALUE_BYTES == 3695
+    assert backend_module._encrypted_length("x" * 3695) <= 5000
+    assert backend_module._encrypted_length("x" * 3696) > 5000
+    # The 4096 characters that Bitwarden's cloud refused came to 5556.
+    assert backend_module._encrypted_length("x" * 4096) == 5556
+
+
+def test_a_value_too_long_for_bitwarden_is_refused_before_sending(cli):
+    cli.add("db", [NETWORK], notes="built-in")
+    backend = make(cli)
+    # Built-in notes hold more than a custom field.
+    backend.write("Network/db", {"k": "x" * 3695, "notes": "n" * 7439})
+    assert backend.read("Network/db") == {"k": "x" * 3695, "notes": "n" * 7439}
+    calls = len(cli.calls)
+
+    # A new item keeps "notes" in a custom field, so the field limit applies.
+    with pytest.raises(ValueError, match="'notes' is too long.*at most 3695 bytes"):
+        backend.write("Network/new", {"notes": "n" * 3696})
+    assert [i["name"] for i in cli.items] == ["db"]
+
+    with pytest.raises(ValueError, match="value for key 'k' is too long") as caught:
+        backend.write("Network/db", {"k": "s3cret" * 700})
+    assert "s3cret" not in str(caught.value)
+    # Multi-byte characters count as their UTF-8 bytes.
+    with pytest.raises(ValueError, match="at most 3695 bytes"):
+        backend.write("Network/db", {"k": "ž" * 1848})
+    with pytest.raises(ValueError, match="at most 7439 bytes"):
+        backend.write("Network/db", {"notes": "n" * 7440})
+    with pytest.raises(ValueError, match="key is too long"):
+        backend.write("Network/db", {"k" * 3696: "v"})
+    # No change was sent: only the lookups that decide where "notes" goes.
+    assert not [c for c in cli.calls[calls:] if c[0] in ("POST", "PUT") and c[1] != "/sync"]
 
 
 def test_master_password_keeps_its_whitespace():
@@ -574,6 +622,15 @@ def test_reads_see_each_change_while_the_cli_lists_old_data(cli):
     backend.write("Network/db", {"password": "again"})
     assert backend.read("Network/db") == {"password": "again"}
     assert len(cli.items) == 2  # the trashed one and the new one, no duplicate
+
+
+def test_a_create_waits_until_the_cli_lists_the_new_fields(cli):
+    cli.fields_lag = 3
+    backend = make(cli)
+
+    backend.write("Network/db", {"username": "admin", "old": "x"})
+
+    assert backend.read("Network/db") == {"username": "admin", "old": "x"}
 
 
 def test_a_change_the_cli_never_lists_only_warns(cli, caplog):

@@ -20,6 +20,7 @@ interpreter exits.
 
 from __future__ import annotations
 
+import contextlib
 import http.client
 import json
 import logging
@@ -50,6 +51,10 @@ _SERVE_PORT = 8087
 # Login and unlock derive keys from the master password, which can take seconds.
 _MIN_COMMAND_TIMEOUT_SECONDS = 60
 _STARTUP_TIMEOUT_SECONDS = 30
+# How long bw serve may report a locked vault at start before the plugin
+# unlocks it through the API (and how long between two such attempts).
+_UNLOCK_AFTER_SECONDS = 2.0
+_EXIT_GRACE_SECONDS = 1.0
 
 _VERSION_PATTERN = re.compile(r"\b(\d+)\.(\d+)\.(\d+)\b")
 _PASSWORD_ENV = "HEGEMONY_BW_MASTER_PASSWORD"
@@ -134,6 +139,19 @@ def _safe_to_replay(method: str, path: str, error: Exception) -> bool:
     return method != "POST" or path == "/sync"
 
 
+def _exits_soon(process: subprocess.Popen[bytes]) -> bool:
+    """Whether ``process`` has exited or does within a second.
+
+    A process that dies mid-request drops the connection a moment before the
+    operating system reports it gone.
+    """
+    try:
+        process.wait(timeout=_EXIT_GRACE_SECONDS)
+    except subprocess.TimeoutExpired:
+        return False
+    return True
+
+
 def _shutdown(state: dict[str, Any]) -> None:
     """Stop the process and remove its directory; safe to call more than once."""
     process: subprocess.Popen[bytes] | None = state.pop("process", None)
@@ -205,7 +223,7 @@ class BwServe:
                 return self._send(method, path, query, body)
             except (ConnectionError, FileNotFoundError) as exc:
                 process = self._state.get("process")
-                if process is not None and process.poll() is None:
+                if process is not None and not _exits_soon(process):
                     raise
                 if not _safe_to_replay(method, path, exc):
                     # The CLI may have sent the change before it died: sending it
@@ -327,6 +345,8 @@ class BwServe:
     ) -> None:
         deadline = time.monotonic() + _STARTUP_TIMEOUT_SECONDS
         seen = "no socket yet"
+        locked_since: float | None = None
+        last_unlock = 0.0
         while True:
             if process.poll() is not None:
                 output = log_path.read_text(errors="replace") if log_path.exists() else ""
@@ -342,6 +362,21 @@ class BwServe:
                     if template.get("status") == "unlocked":
                         return
                     seen = f"vault {str(template.get('status'))[:20]}"
+                    if template.get("status") == "locked":
+                        now = time.monotonic()
+                        locked_since = locked_since or now
+                        # Now and then bw serve ignores the session key it was
+                        # started with and stays locked: unlock it through its
+                        # own API, over the private socket.
+                        if (
+                            now - locked_since >= _UNLOCK_AFTER_SECONDS
+                            and now - last_unlock >= _UNLOCK_AFTER_SECONDS
+                        ):
+                            last_unlock = now
+                            with contextlib.suppress(OSError, BitwardenCliError):
+                                self._send(
+                                    "POST", "/unlock", None, {"password": self._master_password}
+                                )
             if time.monotonic() > deadline:
                 output = log_path.read_text(errors="replace") if log_path.exists() else ""
                 last = _last_line(output) if output.strip() else "no output"
