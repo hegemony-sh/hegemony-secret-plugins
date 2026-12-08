@@ -215,6 +215,8 @@ class _LaggingConnect:
         self.reads = 0
         self.failures = 0  # how many reads fail with ``failure`` next
         self.failures_after_change = 0  # ... set on each update and delete
+        self.versions: dict[str, int] = {}  # the latest version of each item
+        self.updates = 0
         self.failure: Exception = RuntimeError("connection reset")
 
     def _apply_due(self) -> None:
@@ -249,6 +251,15 @@ class _LaggingConnect:
         return stored
 
     def update_item(self, item_id: str, vault_id: str, item: Any) -> MagicMock:
+        from onepasswordconnectsdk.errors import FailedToRetrieveItemException
+
+        if item.version != self.versions.get(item_id, 1):
+            # As the real server: an update must start from the latest version.
+            raise FailedToRetrieveItemException(
+                "Unable to post item. Received 400", status_code=400
+            )
+        self.versions[item_id] = item.version + 1
+        self.updates += 1
         stored = MagicMock(id=item_id, title=item.title, category="SECURE_NOTE")
         stored.fields, stored.version = item.fields, item.version + 1
         self.later(lambda: self.items.__setitem__(item_id, stored))
@@ -297,6 +308,17 @@ def test_connect_write_right_after_create_updates_instead_of_duplicating(no_slee
     backend.write("Engineering/Database", {"password": "second"})
 
     assert list(server.items) == ["item-1"]
+
+
+def test_connect_writing_the_same_values_again_changes_nothing(no_sleep):
+    backend, server = _lagging_backend(lag=3)
+    backend.write("Engineering/Database", {"password": "first"})
+
+    backend.write("Engineering/Database", {"password": "first"})
+    assert server.updates == 0
+    # A changed write straight after still starts from the latest version.
+    backend.write("Engineering/Database", {"password": "second"})
+    assert backend.read("Engineering/Database") == {"password": "second"}
 
 
 @pytest.mark.parametrize("failure", ["server_error", "transport"])

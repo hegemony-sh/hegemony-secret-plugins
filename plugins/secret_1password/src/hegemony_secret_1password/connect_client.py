@@ -271,11 +271,16 @@ class OnePasswordConnectBackend:
                 "Update it in 1Password directly."
             )
 
+        expected = {field.label: field.value for field in fields}
+        if _field_values(existing) == expected:
+            # Nothing to change. Sending it anyway would make a new version that the
+            # wait below could not tell from the current one, and the next write
+            # could then send this stale version, which Connect refuses.
+            return
         existing.fields = fields
         self._client.update_item(existing.id, vault_id, existing)
         # Wait for the values themselves: the server's answer to an update does not
         # tell which version its local copy will show.
-        expected = {field.label: field.value for field in fields}
         self._wait_until(
             lambda: _field_values(self._find(existing.id, vault_id)) == expected,
             f"the change to {item_name!r}",
