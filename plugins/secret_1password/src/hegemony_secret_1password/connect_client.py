@@ -8,6 +8,11 @@
 This module provides a client for 1Password Connect server, authenticating with a
 static Connect API token. It resolves ``"<vault>/<item>"`` references to the field
 values of a 1Password item.
+
+A Connect server answers reads from its own local copy of the vaults, which catches
+up with each write a moment later. So after every create, update and delete the
+client waits until that copy shows the change: a read straight after a write (the
+host's "update" reads, then writes) then sees it, instead of the old state.
 """
 
 from __future__ import annotations
@@ -15,7 +20,8 @@ from __future__ import annotations
 import builtins
 import logging
 import re
-from collections.abc import Mapping
+import time
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any, cast
 
@@ -29,6 +35,13 @@ logger = logging.getLogger(__name__)
 # ("Found 0 items in vault ...", "Found 2 vaults with name ...").
 _RECEIVED_STATUS_PATTERN = re.compile(r"\bReceived (\d{3})\b")
 _FOUND_COUNT_PATTERN = re.compile(r"\bFound (\d+) (?:items|vaults)\b")
+
+# How long to wait for the Connect server's local copy to show a write, and how often
+# to look. The sync usually takes well under a second.
+DEFAULT_SETTLE_TIMEOUT_SECONDS = 15.0
+_SETTLE_POLL_SECONDS = 0.25
+# What a settle check sees when its lookup failed: neither the item nor its absence.
+_UNKNOWN = object()
 
 
 def _extract_status_code(exc: Exception) -> int | None:
@@ -65,6 +78,12 @@ def _is_not_found(exc: Exception) -> bool:
         if count > 1:
             return False
     return True
+
+
+def _version_at_least(item: Any, version: int) -> bool:
+    """Whether ``item`` exists at ``version`` or later."""
+    current = getattr(item, "version", None)
+    return isinstance(current, int) and current >= version
 
 
 def _split_path(path: str) -> tuple[str, str]:
@@ -128,11 +147,18 @@ class OnePasswordConnectBackend:
         password = data["password"]
     """
 
-    def __init__(self, config: OnePasswordConnectConfig):
+    def __init__(
+        self,
+        config: OnePasswordConnectConfig,
+        *,
+        settle_timeout: float = DEFAULT_SETTLE_TIMEOUT_SECONDS,
+    ):
         """Initialize the 1Password Connect backend.
 
         Args:
             config: 1Password Connect backend configuration
+            settle_timeout: Seconds to wait, after a write, for the Connect server's
+                local copy to show it.
 
         Raises:
             ImportError: If the onepasswordconnectsdk library is not installed
@@ -146,6 +172,7 @@ class OnePasswordConnectBackend:
             ) from e
 
         self._config = config
+        self._settle_timeout = settle_timeout
         # `new_client(..., is_async=False)` (the default) always returns a synchronous
         # `Client`; the SDK's declared return type is a broader union only because the
         # same function also supports building an `AsyncClient`.
@@ -220,7 +247,7 @@ class OnePasswordConnectBackend:
             existing = None
 
         if existing is None:
-            self._client.create_item(
+            created = self._client.create_item(
                 vault_id,
                 Item(
                     title=item_name,
@@ -228,6 +255,10 @@ class OnePasswordConnectBackend:
                     vault=ItemVault(id=vault_id),
                     fields=fields,
                 ),
+            )
+            self._wait_until(
+                lambda: getattr(self._find(item_name, vault_id), "id", None) == created.id,
+                f"the new item {item_name!r}",
             )
             return
 
@@ -239,7 +270,13 @@ class OnePasswordConnectBackend:
             )
 
         existing.fields = fields
-        self._client.update_item(existing.id, vault_id, existing)
+        updated = self._client.update_item(existing.id, vault_id, existing)
+        version = getattr(updated, "version", None)
+        if isinstance(version, int):
+            self._wait_until(
+                lambda: _version_at_least(self._find(existing.id, vault_id), version),
+                f"the change to {item_name!r}",
+            )
 
     def delete(self, path: str) -> None:
         """Delete the 1Password item at ``path``; a missing vault or item is not an error.
@@ -268,6 +305,44 @@ class OnePasswordConnectBackend:
             # Another caller can remove the item after the successful lookup.
             if _extract_status_code(exc) != 404:
                 raise
+        self._wait_until(
+            lambda: self._find(existing.id, vault_id) is None,
+            f"the removal of {item_name!r}",
+        )
+
+    def _find(self, item: str, vault_id: str) -> Any:
+        """The item by title or id; ``None`` if the server says it does not exist.
+
+        Only for checking that a write has settled, so a failed lookup (a server
+        error, a dropped connection) gives :data:`_UNKNOWN` instead of raising: the
+        write itself has already succeeded. Callers keep waiting on it.
+        """
+        from onepasswordconnectsdk.errors import FailedToRetrieveItemException
+
+        try:
+            return self._client.get_item(item, vault_id)
+        except FailedToRetrieveItemException as exc:
+            return None if _is_not_found(exc) else _UNKNOWN
+        except Exception:  # noqa: BLE001 - transport errors escape the SDK unwrapped
+            return _UNKNOWN
+
+    def _wait_until(self, settled: Callable[[], bool], what: str) -> None:
+        """Wait until the Connect server's local copy shows a write.
+
+        The write itself has already succeeded, so running out of time only logs a
+        warning: a read right away may still see the old state.
+        """
+        deadline = time.monotonic() + self._settle_timeout
+        while not settled():
+            if time.monotonic() >= deadline:
+                logger.warning(
+                    "1Password Connect did not show %s within %.0f s; "
+                    "a read right away may still see the old state",
+                    what,
+                    self._settle_timeout,
+                )
+                return
+            time.sleep(_SETTLE_POLL_SECONDS)
 
     # builtins.list because the method name shadows the builtin in class scope.
     def list(self, path: str = "") -> builtins.list[str]:

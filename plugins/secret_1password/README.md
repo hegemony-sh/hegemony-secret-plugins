@@ -184,6 +184,12 @@ password).
 }
 ```
 
+A Connect server answers reads from its own copy of the vaults, which catches up
+with each write a moment later. So after every write and delete the plugin waits,
+up to 15 seconds, until that copy shows the change. A read straight after a write
+then sees the new value. If the copy is still behind after 15 seconds, the plugin
+logs a warning and carries on: the write itself has already succeeded.
+
 ### `onepassword_service_account`
 
 Requires a [1Password Service Account](https://developer.1password.com/docs/service-accounts/)

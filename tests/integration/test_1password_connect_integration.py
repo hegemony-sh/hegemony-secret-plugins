@@ -163,6 +163,11 @@ def test_write_refuses_to_replace_a_login_item(backend: Any, run_prefix: str) ->
             fields=[Field(id="role", label="role", type="STRING", value="admin")],
         ),
     )
+    # Made without the plugin, so nothing waited for the server's copy to show it.
+    deadline = time.monotonic() + 15
+    while backend.read(f"{VAULT}/{item}") is None:
+        assert time.monotonic() < deadline, "the Connect server never showed the Login item"
+        time.sleep(0.25)
 
     with pytest.raises(ValueError, match="refusing to replace"):
         backend.write(f"{VAULT}/{item}", {"password": "hunter2"})
