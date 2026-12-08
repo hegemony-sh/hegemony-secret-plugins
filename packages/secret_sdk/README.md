@@ -122,15 +122,16 @@ wrapping key inside the store; the host stores the wrapped key alongside
 encrypted data. Do not include plaintext secrets or data keys in logs or errors.
 Backend failures raise exceptions; the SDK does not define a shared error
 envelope. The [Vault/OpenBao](https://github.com/hegemony-sh/hegemony-secret-plugins/blob/main/plugins/secret_vault/README.md),
-[1Password](https://github.com/hegemony-sh/hegemony-secret-plugins/blob/main/plugins/secret_1password/README.md) and
-[Bitwarden](https://github.com/hegemony-sh/hegemony-secret-plugins/blob/main/plugins/secret_bitwarden/README.md) references describe
+[1Password](https://github.com/hegemony-sh/hegemony-secret-plugins/blob/main/plugins/secret_1password/README.md),
+[Bitwarden](https://github.com/hegemony-sh/hegemony-secret-plugins/blob/main/plugins/secret_bitwarden/README.md) and
+[Conjur](https://github.com/hegemony-sh/hegemony-secret-plugins/blob/main/plugins/secret_conjur/README.md) references describe
 backend configuration, path mapping and limitations.
 
 A store whose items have flat names can still be browsed as folders:
 `hegemony_secret_sdk.folder_children(names, folder)` reads each ``/`` in a name as
 a folder separator and returns what `list` should return for ``folder``
-(folders with a trailing ``/`` first, then items). The 1Password and Bitwarden
-plugins use it.
+(folders with a trailing ``/`` first, then items). The 1Password, Bitwarden and
+Conjur plugins use it.
 
 From the repository root, render complete signatures and docstrings with:
 

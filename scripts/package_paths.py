@@ -14,6 +14,7 @@ PACKAGE_DIRS = (
     ROOT / "plugins" / "secret_vault",
     ROOT / "plugins" / "secret_1password",
     ROOT / "plugins" / "secret_bitwarden",
+    ROOT / "plugins" / "secret_conjur",
 )
 
 PLUGIN_DIRS = PACKAGE_DIRS[1:]

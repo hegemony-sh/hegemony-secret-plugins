@@ -13,9 +13,14 @@ this script, so a run on a laptop is the run CI does.
     uv run python scripts/run_integration.py vault --image hashicorp/vault:1.21
     uv run python scripts/run_integration.py openbao --image openbao/openbao:2.7
     uv run python scripts/run_integration.py vaultwarden --image vaultwarden/server:1.37.5
+    uv run python scripts/run_integration.py conjur --image cyberark/conjur:1.27.0
 
 The Bitwarden CLI only talks to https:// servers, so Vaultwarden gets a certificate
 made for the run, and its tests are told which CA file to trust.
+
+Conjur keeps its data in PostgreSQL: the script starts a database container next to
+it on a network of their own, creates the account at startup, and hands the tests
+the account's admin API key, read from the server with ``conjurctl``.
 
 Extra arguments after ``--`` go to pytest::
 
@@ -25,6 +30,7 @@ Extra arguments after ``--`` go to pytest::
 from __future__ import annotations
 
 import argparse
+import base64
 import json
 import os
 import ssl
@@ -43,6 +49,9 @@ ROOT = Path(__file__).resolve().parent.parent
 # The dev servers' root token. Plainly fake on purpose (CONTRIBUTING.md, "Test
 # fixtures"): the server lives only for the test run and listens on loopback.
 DEV_ROOT_TOKEN = "dev-root"
+CONJUR_ACCOUNT = "acme"
+# The database next to a server that needs one; pinned like the server images.
+POSTGRES_IMAGE = "postgres:17-alpine"
 
 
 @dataclass(frozen=True)
@@ -60,6 +69,17 @@ class Backend:
     # get the certificate's path in ca_env.
     tls: bool = False
     ca_env: str = ""
+    # Arguments after the image name.
+    command: tuple[str, ...] = ()
+    # A PostgreSQL image to start next to the server, on a network of their own; the
+    # server gets its address in DATABASE_URL.
+    postgres_image: str = ""
+    # Container variables set to a fresh random 256-bit key, Base64-encoded.
+    random_key_env: tuple[str, ...] = ()
+    # Test variables set from the output of a command run in the server once it is
+    # up (a credential the server made, so it is never printed).
+    exec_env: dict[str, tuple[str, ...]] = field(default_factory=dict)
+    startup_timeout: float = 60.0
 
 
 BACKENDS: dict[str, Backend] = {
@@ -97,6 +117,28 @@ BACKENDS: dict[str, Backend] = {
         },
         tls=True,
         ca_env="HEGEMONY_IT_VAULTWARDEN_CA",
+    ),
+    "conjur": Backend(
+        default_image="cyberark/conjur:latest",
+        container_port=80,
+        health_path="/",
+        test_path="tests/integration/test_conjur_integration.py",
+        address_env="HEGEMONY_IT_CONJUR_ADDR",
+        # "server" migrates the database, creates the account if it is missing and
+        # starts the API.
+        command=("server", "--account", CONJUR_ACCOUNT),
+        postgres_image=POSTGRES_IMAGE,
+        random_key_env=("CONJUR_DATA_KEY",),
+        test_env={"HEGEMONY_IT_CONJUR_ACCOUNT": CONJUR_ACCOUNT},
+        exec_env={
+            "HEGEMONY_IT_CONJUR_ADMIN_API_KEY": (
+                "conjurctl",
+                "role",
+                "retrieve-key",
+                f"{CONJUR_ACCOUNT}:user:admin",
+            ),
+        },
+        startup_timeout=180.0,
     ),
 }
 
@@ -179,7 +221,9 @@ def main(argv: list[str] | None = None) -> int:
         "--image", help="container image to test against (default: the backend's latest)"
     )
     parser.add_argument(
-        "--startup-timeout", type=float, default=60.0, help="seconds to wait for the server"
+        "--startup-timeout",
+        type=float,
+        help="seconds to wait for the server (default: the backend's own, 60 for most)",
     )
     # Split off what follows "--" by hand: with a "*" positional, argparse before
     # Python 3.13 rejects "--image X -- -k name" as unrecognized arguments.
@@ -196,6 +240,8 @@ def main(argv: list[str] | None = None) -> int:
     env_args: list[str] = []
     for key, value in backend.container_env.items():
         env_args += ["-e", f"{key}={value}"]
+    for key in backend.random_key_env:
+        env_args += ["-e", f"{key}={base64.b64encode(os.urandom(32)).decode()}"]
     with tempfile.TemporaryDirectory(prefix="hegemony-it-tls-") as tls_dir:
         certificate = _make_certificate(Path(tls_dir)) if backend.tls else None
         if certificate is not None:
@@ -213,7 +259,73 @@ def _run(
     args: argparse.Namespace,
 ) -> int:
     container = f"hegemony-it-{name}-{uuid.uuid4().hex[:8]}"
+    startup_timeout = args.startup_timeout or backend.startup_timeout
+    network = database = ""
+    if backend.postgres_image:
+        network, database = f"{container}-net", f"{container}-db"
+    try:
+        if backend.postgres_image:
+            _start_postgres(backend.postgres_image, network, database, startup_timeout)
+            env_args = [
+                *env_args,
+                "--network",
+                network,
+                "-e",
+                # Trust authentication: the database is reachable only on this network.
+                f"DATABASE_URL=postgres://postgres@{database}/postgres",
+            ]
+        return _run_server(
+            container, backend, image, env_args, certificate, pytest_args, startup_timeout
+        )
+    finally:
+        if database:
+            subprocess.run(["docker", "rm", "--force", database], check=False, capture_output=True)
+        if network:
+            subprocess.run(["docker", "network", "rm", network], check=False, capture_output=True)
 
+
+def _start_postgres(image: str, network: str, name: str, timeout_s: float) -> None:
+    """Start a throwaway PostgreSQL server on ``network`` and wait until it accepts queries."""
+    print(f"Starting {image} as {name}", flush=True)
+    _docker("network", "create", network, capture=True)
+    _docker(
+        "run",
+        "--detach",
+        "--name",
+        name,
+        "--network",
+        network,
+        # No published port: only the server on the same network reaches it.
+        "-e",
+        "POSTGRES_HOST_AUTH_METHOD=trust",
+        image,
+        capture=True,
+    )
+    deadline = time.monotonic() + timeout_s
+    while time.monotonic() < deadline:
+        # -h: over TCP, so the check fails while the image's init-time server (socket
+        # only) is still running.
+        ready = subprocess.run(
+            ["docker", "exec", name, "pg_isready", "-h", "127.0.0.1", "-U", "postgres"],
+            check=False,
+            capture_output=True,
+        )
+        if ready.returncode == 0:
+            return
+        time.sleep(0.5)
+    subprocess.run(["docker", "logs", "--tail", "50", name], check=False)
+    raise RuntimeError(f"database {name} did not become ready in {timeout_s:.0f}s")
+
+
+def _run_server(
+    container: str,
+    backend: Backend,
+    image: str,
+    env_args: list[str],
+    certificate: Path | None,
+    pytest_args: list[str],
+    startup_timeout: float,
+) -> int:
     print(f"Starting {image} as {container}", flush=True)
     _docker(
         "run",
@@ -228,13 +340,14 @@ def _run(
         f"127.0.0.1::{backend.container_port}",
         *env_args,
         image,
+        *backend.command,
         capture=True,
     )
     try:
         port = _host_port(container, backend.container_port)
         # "localhost", the name the run's certificate is made for.
         address = f"https://localhost:{port}" if certificate else f"http://127.0.0.1:{port}"
-        _wait_healthy(address + backend.health_path, args.startup_timeout, certificate)
+        _wait_healthy(address + backend.health_path, startup_timeout, certificate)
         print(f"{image} is up at {address}", flush=True)
 
         test_env = {
@@ -245,6 +358,14 @@ def _run(
         }
         if certificate is not None:
             test_env[backend.ca_env] = str(certificate)
+        for key, command in backend.exec_env.items():
+            # Not _docker(): its error would print the command's output.
+            result = subprocess.run(
+                ["docker", "exec", container, *command], check=False, capture_output=True, text=True
+            )
+            if result.returncode != 0 or not result.stdout.strip():
+                raise RuntimeError(f"could not read {key} from {container}: {result.stderr[-300:]}")
+            test_env[key] = result.stdout.strip()
         result = subprocess.run(
             [
                 sys.executable,
