@@ -1,3 +1,9 @@
+## [0.7.1](https://github.com/hegemony-sh/hegemony-secret-plugins/compare/v0.7.0...v0.7.1) (2026-12-08)
+
+### Bug Fixes
+
+* **ci:** count both sides of a move when choosing integration jobs ([391dbbb](https://github.com/hegemony-sh/hegemony-secret-plugins/commit/391dbbbc632e99ca0c273764fb9b01670e6d85d5))
+
 ## [0.7.0](https://github.com/hegemony-sh/hegemony-secret-plugins/compare/v0.6.0...v0.7.0) (2026-12-08)
 
 ### Features
