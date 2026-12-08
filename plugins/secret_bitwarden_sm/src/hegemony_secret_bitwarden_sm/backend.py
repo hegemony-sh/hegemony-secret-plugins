@@ -160,9 +160,10 @@ class BitwardenSmConfig:
     timeout: int = DEFAULT_TIMEOUT_SECONDS
 
     def __post_init__(self) -> None:
-        # from_dict checks these too; repeat it for a config built directly.
+        # from_dict checks these too; repeat it for a config built directly, and
+        # keep the canonical (lower-case) project id the responses are matched to.
         check_server_url(self.server_url)
-        check_project_id(self.project_id)
+        object.__setattr__(self, "project_id", check_project_id(self.project_id))
 
     def __repr__(self) -> str:
         # The dataclass default would print the access token.

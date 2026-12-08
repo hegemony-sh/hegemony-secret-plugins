@@ -133,8 +133,29 @@ def classify(message: str) -> type[BitwardenSmError]:
 
 
 def _toml_string(text: str) -> str:
-    # A JSON string with ASCII escapes is a valid TOML basic string.
-    return json.dumps(text, ensure_ascii=True)
+    """``text`` as a TOML basic string, with every character outside printable ASCII escaped.
+
+    JSON would write a character beyond U+FFFF as two surrogate escapes, which TOML
+    refuses; TOML has ``\\UXXXXXXXX`` for those.
+
+    Raises:
+        ValueError: If ``text`` holds a lone surrogate, which no TOML string can hold.
+    """
+    out = ['"']
+    for character in text:
+        code = ord(character)
+        if 0xD800 <= code <= 0xDFFF:
+            raise ValueError("a path or address holds a character TOML cannot encode")
+        if character in '"\\':
+            out.append("\\" + character)
+        elif 0x20 <= code < 0x7F:
+            out.append(character)
+        elif code <= 0xFFFF:
+            out.append(f"\\u{code:04X}")
+        else:
+            out.append(f"\\U{code:08X}")
+    out.append('"')
+    return "".join(out)
 
 
 def _cleanup(state: dict[str, Any]) -> None:

@@ -18,6 +18,7 @@ import json
 import os
 import stat
 import sys
+import tomllib
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
@@ -34,7 +35,13 @@ from hegemony_secret_bitwarden_sm import (
     build_bitwarden_sm_backend,
     register,
 )
-from hegemony_secret_bitwarden_sm._bws import classify, error_message, parse_version, scrub
+from hegemony_secret_bitwarden_sm._bws import (
+    _toml_string,
+    classify,
+    error_message,
+    parse_version,
+    scrub,
+)
 from hegemony_secret_bitwarden_sm._mapping import (
     MANAGED_NOTE,
     NOTE,
@@ -224,6 +231,35 @@ def test_direct_config_is_checked_too():
         )
     with pytest.raises(ValueError, match="project's id"):
         BitwardenSmConfig(access_token=fake_bws.TOKEN, project_id="nope")
+
+
+def test_direct_config_keeps_the_canonical_project_id(fake: FakeBws):
+    config = BitwardenSmConfig(
+        access_token=fake_bws.TOKEN,
+        project_id=fake_bws.PROJECT_ID.upper(),
+        bws_path=str(fake.path),
+    )
+    assert config.project_id == fake_bws.PROJECT_ID
+    backend = BitwardenSmBackend(config)
+    try:
+        backend.write("a", {"password": "hunter2"})
+        assert backend.read("a") == {"password": "hunter2"}
+        assert backend.list("") == ["a"]
+    finally:
+        backend.close()
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["https://vault.bitwarden.com", "/tmp/caf\u00e9 \U0001f40e/state", 'quote " back \\ tab \t'],
+)
+def test_config_file_strings_are_valid_toml(text: str):
+    assert tomllib.loads(f"x = {_toml_string(text)}")["x"] == text
+
+
+def test_a_lone_surrogate_is_refused_in_the_config_file():
+    with pytest.raises(ValueError, match="TOML cannot encode"):
+        _toml_string("/tmp/\udc80")
 
 
 # --- the mapping ------------------------------------------------------------------
@@ -419,7 +455,7 @@ def test_config_and_state_live_in_a_private_directory_removed_on_close(
 ):
     backend.read("a")
     config = fake.calls[-1]["config"]
-    state_dir = Path(json.loads(config.split("state_dir = ", 1)[1].splitlines()[0]))
+    state_dir = Path(tomllib.loads(config)["profiles"]["hegemony"]["state_dir"])
     directory = state_dir.parent
     assert stat.S_IMODE(directory.stat().st_mode) == 0o700
     assert stat.S_IMODE((directory / "config").stat().st_mode) == 0o600

@@ -83,20 +83,30 @@ def _is_stale_run(name: str) -> bool:
     return not started.isdigit() or time.time() - int(started) > STALE_AFTER_SECONDS
 
 
-def _delete_tree(backend: Any, root: str, keep: Callable[[str], bool]) -> None:
-    """Delete every secret under ``root``, except below top folders ``keep`` accepts."""
-    pending = [root]
-    while pending:
-        path = pending.pop()
-        for entry in backend.list(path):
-            name = entry.rstrip("/")
-            if path == root and keep(name):
-                continue
-            child = f"{path}/{name}" if path else name
-            if entry.endswith("/"):
-                pending.append(child)
-            else:
-                backend.delete(child)
+def _run_of(key: str) -> str | None:
+    """The run folder a test secret's key belongs to, or None for any other secret."""
+    for prefix in (f"{BASE_PATH}/", f"-{BASE_PATH}-dash-"):
+        if key.startswith(prefix):
+            run = key.removeprefix(prefix).split("/", 1)[0]
+            return run if run.startswith(RUN_PREFIX) else None
+    return None
+
+
+def _delete_runs(select: Callable[[str], bool]) -> None:
+    """Delete, by id, every test secret of the runs ``select`` accepts.
+
+    By id and not through the backend, which refuses the unmanaged and duplicate
+    secrets some tests make on purpose: a run killed before its own cleanup leaves
+    them behind, and they would otherwise block every later run.
+    """
+    listed = _cli().run(["secret", "list", PROJECT_ID], name="secret list")
+    ids = [
+        entry["id"]
+        for entry in listed
+        if (run := _run_of(entry.get("key", ""))) is not None and select(run)
+    ]
+    for start in range(0, len(ids), 100):
+        _raw_delete(*ids[start : start + 100])
 
 
 @pytest.fixture(scope="module")
@@ -104,7 +114,7 @@ def backend() -> Iterator[Any]:
     backend = _backend()
     # The project outlives a run: clear what runs that died left behind, but not
     # what another run still going (a developer's, say) is using.
-    _delete_tree(backend, "", lambda name: not _is_stale_run(name))
+    _delete_runs(_is_stale_run)
     yield backend
     backend.close()
 
@@ -113,7 +123,7 @@ def backend() -> Iterator[Any]:
 def run_prefix(backend: Any) -> Iterator[str]:
     prefix = f"{RUN_PREFIX}{int(time.time())}-{uuid.uuid4().hex[:8]}"
     yield prefix
-    _delete_tree(backend, "", lambda name: name != prefix)
+    _delete_runs(lambda name: name.startswith(prefix))
 
 
 @pytest.fixture
