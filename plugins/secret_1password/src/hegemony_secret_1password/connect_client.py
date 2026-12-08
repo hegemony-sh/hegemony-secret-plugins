@@ -80,10 +80,12 @@ def _is_not_found(exc: Exception) -> bool:
     return True
 
 
-def _version_at_least(item: Any, version: int) -> bool:
-    """Whether ``item`` exists at ``version`` or later."""
-    current = getattr(item, "version", None)
-    return isinstance(current, int) and current >= version
+def _field_values(item: Any) -> dict[str, Any] | None:
+    """What :meth:`OnePasswordConnectBackend.read` returns for ``item``, or ``None``."""
+    fields = getattr(item, "fields", None)
+    if item is None or item is _UNKNOWN or not isinstance(fields, list):
+        return None
+    return {field.label: field.value for field in fields if field.value is not None}
 
 
 def _split_path(path: str) -> tuple[str, str]:
@@ -269,14 +271,20 @@ class OnePasswordConnectBackend:
                 "Update it in 1Password directly."
             )
 
+        expected = {field.label: field.value for field in fields}
+        if _field_values(existing) == expected:
+            # Nothing to change. Sending it anyway would make a new version that the
+            # wait below could not tell from the current one, and the next write
+            # could then send this stale version, which Connect refuses.
+            return
         existing.fields = fields
-        updated = self._client.update_item(existing.id, vault_id, existing)
-        version = getattr(updated, "version", None)
-        if isinstance(version, int):
-            self._wait_until(
-                lambda: _version_at_least(self._find(existing.id, vault_id), version),
-                f"the change to {item_name!r}",
-            )
+        self._client.update_item(existing.id, vault_id, existing)
+        # Wait for the values themselves: the server's answer to an update does not
+        # tell which version its local copy will show.
+        self._wait_until(
+            lambda: _field_values(self._find(existing.id, vault_id)) == expected,
+            f"the change to {item_name!r}",
+        )
 
     def delete(self, path: str) -> None:
         """Delete the 1Password item at ``path``; a missing vault or item is not an error.
