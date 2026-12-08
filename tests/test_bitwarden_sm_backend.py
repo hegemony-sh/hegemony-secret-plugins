@@ -32,6 +32,7 @@ from hegemony_secret_bitwarden_sm import (
     BitwardenSmError,
     BitwardenSmNotFoundError,
     BitwardenSmPermissionError,
+    BitwardenSmRateLimitError,
     build_bitwarden_sm_backend,
     register,
 )
@@ -40,6 +41,7 @@ from hegemony_secret_bitwarden_sm._bws import (
     classify,
     error_message,
     parse_version,
+    retry_after,
     scrub,
 )
 from hegemony_secret_bitwarden_sm._mapping import (
@@ -635,6 +637,57 @@ def test_a_failed_write_never_repeats_its_arguments(backend: BitwardenSmBackend,
     with pytest.raises(BitwardenSmError) as caught:
         backend.write("a", {"password": "hunter2-value"})
     assert "hunter2" not in str(caught.value)
+
+
+@pytest.fixture
+def sleeps(monkeypatch: pytest.MonkeyPatch) -> list[float]:
+    waited: list[float] = []
+    monkeypatch.setattr("hegemony_secret_bitwarden_sm._bws.time.sleep", waited.append)
+    return waited
+
+
+def test_a_rate_limited_command_is_sent_again_after_the_wait(
+    backend: BitwardenSmBackend, fake: FakeBws, sleeps: list[float]
+):
+    backend.write("a", {"password": "hunter2"})
+    fake.update(rate_limited=2)
+    assert backend.read("a") == {"password": "hunter2"}
+    assert sleeps == [60.0, 60.0]
+    assert fake.state["rate_limited"] == 0
+
+
+def test_a_rate_limit_that_lasts_fails_with_its_own_error(
+    backend: BitwardenSmBackend, fake: FakeBws, sleeps: list[float]
+):
+    fake.update(rate_limited=10)
+    with pytest.raises(BitwardenSmRateLimitError, match="rate limiting") as caught:
+        backend.read("a")
+    assert fake_bws.TOKEN not in str(caught.value)
+    assert sleeps == [60.0, 60.0]
+    assert fake.state["rate_limited"] == 7
+
+
+@pytest.mark.parametrize(
+    ("message", "seconds"),
+    [
+        ("[429 Too Many Requests] Slow down! Too many requests. Try again in 1m.", 60.0),
+        ("Try again in 30s.", 30.0),
+        ("Try again in 2 s", 2.0),
+        ("Try again in 500ms", 1.0),
+        ("Try again in 2h.", 60.0),
+        ("[429 Too Many Requests]", 5.0),
+    ],
+)
+def test_retry_after(message: str, seconds: float):
+    assert retry_after(message) == seconds
+    assert classify(f"Received error message from server: [429 Too Many Requests] {message}") is (
+        BitwardenSmRateLimitError
+    )
+
+
+def test_only_a_429_is_a_rate_limit():
+    assert classify("Try again in 30s.") is BitwardenSmError
+    assert classify("status code 429") is BitwardenSmRateLimitError
 
 
 def test_timeout(make_backend, fake: FakeBws):

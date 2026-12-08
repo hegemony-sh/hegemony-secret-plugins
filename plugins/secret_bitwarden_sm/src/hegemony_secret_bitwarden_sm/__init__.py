@@ -27,6 +27,7 @@ from ._bws import (
     BitwardenSmError,
     BitwardenSmNotFoundError,
     BitwardenSmPermissionError,
+    BitwardenSmRateLimitError,
 )
 from ._mapping import MAX_KEY_BYTES, MAX_VALUE_BYTES
 from .backend import (
@@ -128,6 +129,7 @@ __all__ = [
     "BitwardenSmError",
     "BitwardenSmNotFoundError",
     "BitwardenSmPermissionError",
+    "BitwardenSmRateLimitError",
     "build_bitwarden_sm_backend",
     "register",
 ]
