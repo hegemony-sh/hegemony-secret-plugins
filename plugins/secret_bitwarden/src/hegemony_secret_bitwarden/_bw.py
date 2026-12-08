@@ -50,6 +50,7 @@ _SERVE_PORT = 8087
 # Login and unlock derive keys from the master password, which can take seconds.
 _MIN_COMMAND_TIMEOUT_SECONDS = 60
 _STARTUP_TIMEOUT_SECONDS = 30
+_EXIT_GRACE_SECONDS = 1.0
 
 _VERSION_PATTERN = re.compile(r"\b(\d+)\.(\d+)\.(\d+)\b")
 _PASSWORD_ENV = "HEGEMONY_BW_MASTER_PASSWORD"
@@ -134,6 +135,19 @@ def _safe_to_replay(method: str, path: str, error: Exception) -> bool:
     return method != "POST" or path == "/sync"
 
 
+def _exits_soon(process: subprocess.Popen[bytes]) -> bool:
+    """Whether ``process`` has exited or does within a second.
+
+    A process that dies mid-request drops the connection a moment before the
+    operating system reports it gone.
+    """
+    try:
+        process.wait(timeout=_EXIT_GRACE_SECONDS)
+    except subprocess.TimeoutExpired:
+        return False
+    return True
+
+
 def _shutdown(state: dict[str, Any]) -> None:
     """Stop the process and remove its directory; safe to call more than once."""
     process: subprocess.Popen[bytes] | None = state.pop("process", None)
@@ -205,7 +219,7 @@ class BwServe:
                 return self._send(method, path, query, body)
             except (ConnectionError, FileNotFoundError) as exc:
                 process = self._state.get("process")
-                if process is not None and process.poll() is None:
+                if process is not None and not _exits_soon(process):
                     raise
                 if not _safe_to_replay(method, path, exc):
                     # The CLI may have sent the change before it died: sending it

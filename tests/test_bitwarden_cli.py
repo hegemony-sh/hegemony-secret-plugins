@@ -26,7 +26,7 @@ from hegemony_secret_bitwarden._bw import BitwardenCliError, BwServe, _last_line
 
 FAKE_BW = textwrap.dedent(
     """\
-    import http.server, json, os, socketserver, sys
+    import http.server, json, os, socket, socketserver, sys, time
 
     args = sys.argv[1:]
     with open(os.environ["FAKE_BW_LOG"], "a") as log:
@@ -75,6 +75,10 @@ FAKE_BW = textwrap.dedent(
                     status = "locked" if fail == "locked" else "unlocked"
                     self._answer({"success": True, "data": {"template": {"status": status}}})
                 elif self.path == "/die":
+                    # As a crash can: the connection drops a moment before the
+                    # process is gone.
+                    self.request.shutdown(socket.SHUT_RDWR)
+                    time.sleep(0.3)
                     os._exit(1)
                 elif self.path == "/missing":
                     self._answer({"success": False, "message": "Not found."})
