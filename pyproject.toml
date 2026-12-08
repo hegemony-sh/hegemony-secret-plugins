@@ -34,6 +34,7 @@ members = [
     "plugins/secret_vault",
     "plugins/secret_1password",
     "plugins/secret_bitwarden",
+    "plugins/secret_bitwarden_sm",
     "plugins/secret_conjur",
     "plugins/secret_infisical",
 ]
@@ -43,6 +44,7 @@ hegemony-secret-sdk = { workspace = true }
 hegemony-secret-vault = { workspace = true }
 hegemony-secret-1password = { workspace = true }
 hegemony-secret-bitwarden = { workspace = true }
+hegemony-secret-bitwarden-sm = { workspace = true }
 hegemony-secret-conjur = { workspace = true }
 hegemony-secret-infisical = { workspace = true }
 
@@ -62,6 +64,7 @@ known-first-party = [
     "hegemony_secret_vault",
     "hegemony_secret_1password",
     "hegemony_secret_bitwarden",
+    "hegemony_secret_bitwarden_sm",
     "hegemony_secret_conjur",
     "hegemony_secret_infisical",
 ]

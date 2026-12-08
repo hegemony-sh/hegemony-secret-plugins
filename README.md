@@ -27,6 +27,7 @@ never values; a secret backend is what resolves a reference at run time.
 | [`hegemony-secret-vault`](plugins/secret_vault/README.md) | HashiCorp Vault and OpenBao KV v2 backends (`vault`, the hidden legacy alias `vault_kv2`, and `openbao`), plus optional Transit data-key wrapping. |
 | [`hegemony-secret-1password`](plugins/secret_1password/README.md) | 1Password backends: `onepassword_connect` (Connect server) and `onepassword_service_account`. |
 | [`hegemony-secret-bitwarden`](plugins/secret_bitwarden/README.md) | Bitwarden Password Manager backend (`bitwarden`): the items in one organization's collections, on Bitwarden's cloud, a self-hosted Bitwarden server or Vaultwarden. Runs the Bitwarden CLI. |
+| [`hegemony-secret-bitwarden-sm`](plugins/secret_bitwarden_sm/README.md) | Bitwarden Secrets Manager backend (`bitwarden_sm`): one secret per Hegemony path in one project, on Bitwarden's cloud or a self-hosted Bitwarden server, as a machine account. Runs the Secrets Manager CLI (`bws`). |
 | [`hegemony-secret-conjur`](plugins/secret_conjur/README.md) | CyberArk Conjur Open Source backend (`conjur`): one Conjur variable per key of a secret, under a policy branch, over the REST API as a host with an API key. |
 | [`hegemony-secret-infisical`](plugins/secret_infisical/README.md) | Infisical backend (`infisical`): the secrets of one project environment, a folder per Hegemony secret, on Infisical Cloud or a self-hosted server, through Infisical's REST API. |
 
@@ -76,6 +77,11 @@ platform release.
   backend type). It runs the Bitwarden CLI (`bw`), which is not a Python package:
   install `bw` 2025.9.0 or newer in the API and worker images as well. See its
   [README](plugins/secret_bitwarden/README.md).
+- **Opt-in**: `hegemony-secret-bitwarden-sm` adds the Bitwarden Secrets Manager
+  backend (`bitwarden_sm` backend type). It runs the Secrets Manager CLI (`bws`),
+  which is not a Python package and is not under an open-source licence:
+  install `bws` 1.0.0 or newer in the API and worker images yourself. See its
+  [README](plugins/secret_bitwarden_sm/README.md).
 - **Opt-in**: `hegemony-secret-conjur` adds the CyberArk Conjur backend (`conjur`
   backend type). It needs only `httpx`. See its
   [README](plugins/secret_conjur/README.md).
@@ -96,6 +102,7 @@ The packages are on PyPI:
 [`hegemony-secret-vault`](https://pypi.org/project/hegemony-secret-vault/),
 [`hegemony-secret-1password`](https://pypi.org/project/hegemony-secret-1password/),
 [`hegemony-secret-bitwarden`](https://pypi.org/project/hegemony-secret-bitwarden/),
+[`hegemony-secret-bitwarden-sm`](https://pypi.org/project/hegemony-secret-bitwarden-sm/),
 [`hegemony-secret-conjur`](https://pypi.org/project/hegemony-secret-conjur/) and
 [`hegemony-secret-infisical`](https://pypi.org/project/hegemony-secret-infisical/)
 (each from its first release).
@@ -118,7 +125,8 @@ worker images, so only an opt-in package is installed here:
 dependencies so its 1Password SDKs (`onepasswordconnectsdk`, `onepassword-sdk`)
 are pulled in. For Bitwarden, install `hegemony-secret-bitwarden` instead of, or
 next to, it, and install the Bitwarden CLI in the same images (see the plugin's
-README). For Conjur, install `hegemony-secret-conjur` the same way; for Infisical,
+README); for Bitwarden Secrets Manager, `hegemony-secret-bitwarden-sm` and the
+`bws` CLI. For Conjur, install `hegemony-secret-conjur` the same way; for Infisical,
 `hegemony-secret-infisical`, with its dependency `httpx`.
 
 ```bash
