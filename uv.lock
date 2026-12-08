@@ -13,6 +13,7 @@ resolution-markers = [
 members = [
     "hegemony-secret-1password",
     "hegemony-secret-bitwarden",
+    "hegemony-secret-conjur",
     "hegemony-secret-plugins-workspace",
     "hegemony-secret-sdk",
     "hegemony-secret-vault",
@@ -102,7 +103,7 @@ name = "cffi"
 version = "2.1.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "pycparser", marker = "(python_full_version < '3.14' and implementation_name != 'PyPy') or (implementation_name != 'PyPy' and platform_python_implementation != 'PyPy')" },
+    { name = "pycparser", marker = "implementation_name != 'PyPy'" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/9e/ef/008a1939e372c06329a3fce4279c02f328488f3526744906eeec3da7ad5f/cffi-2.1.1.tar.gz", hash = "sha256:dd31f52ea1086513bb9df30f8fcee9b8918323ae067a3d5b78bc826a000712be", size = 530807, upload-time = "2026-08-03T21:21:18.939Z" }
 wheels = [
@@ -527,6 +528,21 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [{ name = "hegemony-secret-sdk", editable = "packages/secret_sdk" }]
+
+[[package]]
+name = "hegemony-secret-conjur"
+version = "0.5.1"
+source = { editable = "plugins/secret_conjur" }
+dependencies = [
+    { name = "hegemony-secret-sdk" },
+    { name = "httpx" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "hegemony-secret-sdk", editable = "packages/secret_sdk" },
+    { name = "httpx", specifier = ">=0.27,<1" },
+]
 
 [[package]]
 name = "hegemony-secret-plugins-workspace"
