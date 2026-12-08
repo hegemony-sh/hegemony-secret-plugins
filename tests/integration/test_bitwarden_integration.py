@@ -177,6 +177,9 @@ class TestBitwardenContract(SecretBackendContract):
     """
 
     supports_data_key_wrapping = False
+    # Bitwarden's cloud refuses a field over 5000 characters once encrypted: the
+    # plugin's MAX_VALUE_BYTES (a unit test keeps the two equal).
+    max_value_bytes = 3695
 
     @pytest.fixture
     def area(self, site: Site, run_prefix: str) -> str:

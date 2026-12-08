@@ -23,6 +23,8 @@ A subclass provides two fixtures and declares what its backend can do:
   listable, so discovery can start from it
 - ``supports_data_key_wrapping``: whether the backend wraps data keys (Vault
   Transit). Declared, not detected, so a plugin that loses the ability fails.
+- ``max_value_bytes`` (optional): the longest value, in UTF-8 bytes, the store
+  keeps in one key, when that is less than the 4096 the long-value test writes.
 
 Tests that only make sense for one backend stay in that backend's module.
 """
@@ -110,6 +112,7 @@ class SecretBackendContract:
     """The flows every backend must support. Not collected itself: no ``Test`` prefix."""
 
     supports_data_key_wrapping: ClassVar[bool]
+    max_value_bytes: ClassVar[int | None] = None
 
     def test_connection_check_passes(self, backend: Any) -> None:
         backend.test()
@@ -230,12 +233,16 @@ class SecretBackendContract:
 
     def test_values_survive_a_roundtrip(self, backend: Any, area: str) -> None:
         path = f"{area}/orgs/acme/secrets/special-values"
-        ui_create(backend, path, SPECIAL_VALUES)
+        longest = min(
+            len(SPECIAL_VALUES["long"]), self.max_value_bytes or len(SPECIAL_VALUES["long"])
+        )
+        values = {**SPECIAL_VALUES, "long": "x" * longest}
+        ui_create(backend, path, values)
 
-        assert backend.read(path) == SPECIAL_VALUES
+        assert backend.read(path) == values
 
         ui_update(backend, path, {"multiline": MULTILINE + "more\n"})
-        assert backend.read(path) == {**SPECIAL_VALUES, "multiline": MULTILINE + "more\n"}
+        assert backend.read(path) == {**values, "multiline": MULTILINE + "more\n"}
 
     def test_folder_names_the_ui_allows(self, backend: Any, area: str) -> None:
         path = f"{area}/orgs/acme-corp/secrets/lab_1/router.example-2"

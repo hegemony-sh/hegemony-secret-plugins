@@ -43,6 +43,34 @@ DEFAULT_BW_PATH = "bw"
 DEFAULT_SETTLE_TIMEOUT_SECONDS = 15.0
 _SETTLE_POLL_SECONDS = 0.25
 
+# The Bitwarden server refuses a custom field whose name or value is longer than
+# 5000 characters once encrypted, and notes longer than 10000. Vaultwarden does
+# not check, but a secret should fit wherever it may be moved.
+_MAX_ENCRYPTED_FIELD = 5000
+_MAX_ENCRYPTED_NOTES = 10000
+
+
+def _encrypted_length(text: str) -> int:
+    """How long ``text`` is once encrypted: ``2.<iv>|<data>|<mac>``, each in base64.
+
+    AES-CBC pads the UTF-8 bytes to the next 16-byte block; the IV is 16 bytes and
+    the HMAC 32.
+    """
+    padded = (len(text.encode()) // 16 + 1) * 16
+    return len("2.") + 24 + len("|") + 4 * -(-padded // 3) + len("|") + 44
+
+
+def _max_plain_bytes(limit: int) -> int:
+    """The longest UTF-8 text, in bytes, whose encrypted form fits in ``limit``."""
+    size = 0
+    while _encrypted_length("x" * (size + 1)) <= limit:
+        size += 1
+    return size
+
+
+#: The longest secret value, in UTF-8 bytes, Bitwarden stores in one field.
+MAX_VALUE_BYTES = _max_plain_bytes(_MAX_ENCRYPTED_FIELD)
+
 _ITEM_LOGIN = 1
 _ITEM_SECURE_NOTE = 2
 _ITEM_SSH_KEY = 5
@@ -502,14 +530,26 @@ class BitwardenBackend:
 
         Raises:
             ValueError: If ``path`` is malformed or ambiguous, no collection matches,
-                a key is not a non-empty string, or the existing item is not a
-                Secure Note.
+                a key is not a non-empty string, a key or value is longer than
+                Bitwarden stores (:data:`MAX_VALUE_BYTES`), or the existing item is
+                not a Secure Note.
             BitwardenCliError: If Bitwarden refuses the change, or does not save it
                 (read-only access).
         """
-        for name in data:
+        for name, value in data.items():
             if not isinstance(name, str) or not name:
                 raise ValueError("Bitwarden secret keys must be non-empty strings")
+            if _encrypted_length(name) > _MAX_ENCRYPTED_FIELD:
+                raise ValueError(
+                    f"Bitwarden secret key is too long: at most {MAX_VALUE_BYTES} bytes"
+                )
+            limit = _MAX_ENCRYPTED_NOTES if name == "notes" else _MAX_ENCRYPTED_FIELD
+            if _encrypted_length(str(value)) > limit:
+                # Never the value itself: it is the secret.
+                raise ValueError(
+                    f"Bitwarden secret value for key {name!r} is too long: Bitwarden "
+                    f"stores at most {_max_plain_bytes(limit)} bytes (UTF-8) in it"
+                )
         with self._lock:
             snapshot = self._refresh()
             item = self._find(snapshot, path)

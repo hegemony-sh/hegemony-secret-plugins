@@ -244,6 +244,34 @@ def test_an_address_the_url_parser_rejects_does_not_leak_its_credentials():
     assert caught.value.__context__ is None or "pw" not in str(caught.value.__context__)
 
 
+def test_the_longest_value_is_the_longest_the_server_accepts():
+    # Bitwarden's limit is on the encrypted form: "2.<iv>|<data>|<mac>" in base64.
+    assert backend_module.MAX_VALUE_BYTES == 3695
+    assert backend_module._encrypted_length("x" * 3695) <= 5000
+    assert backend_module._encrypted_length("x" * 3696) > 5000
+    # The 4096 characters that Bitwarden's cloud refused came to 5556.
+    assert backend_module._encrypted_length("x" * 4096) == 5556
+
+
+def test_a_value_too_long_for_bitwarden_is_refused_before_sending(cli):
+    backend = make(cli)
+    backend.write("Network/db", {"k": "x" * 3695, "notes": "n" * 7439})
+    assert backend.read("Network/db") == {"k": "x" * 3695, "notes": "n" * 7439}
+    calls = len(cli.calls)
+
+    with pytest.raises(ValueError, match="value for key 'k' is too long") as caught:
+        backend.write("Network/db", {"k": "s3cret" * 700})
+    assert "s3cret" not in str(caught.value)
+    # Multi-byte characters count as their UTF-8 bytes.
+    with pytest.raises(ValueError, match="at most 3695 bytes"):
+        backend.write("Network/db", {"k": "ž" * 1848})
+    with pytest.raises(ValueError, match="at most 7439 bytes"):
+        backend.write("Network/db", {"notes": "n" * 7440})
+    with pytest.raises(ValueError, match="key is too long"):
+        backend.write("Network/db", {"k" * 3696: "v"})
+    assert len(cli.calls) == calls
+
+
 def test_master_password_keeps_its_whitespace():
     config = BitwardenConfig.from_dict({**CONFIG, "master_password": " spaced "})
     assert config.master_password == " spaced "

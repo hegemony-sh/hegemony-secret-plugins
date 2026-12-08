@@ -145,6 +145,11 @@ raises `ValueError`.
   **password history**, as its own apps do. A rotated value therefore stays
   readable there, for anyone who can open the item, until it drops off the
   history.
+- Bitwarden stores at most **3695 bytes** (UTF-8) in one key's value, and
+  7439 in `notes`: its server refuses longer text once encrypted. A `write`
+  over that is refused before anything is sent. Vaultwarden does not check,
+  but the plugin applies the same limit there, so a secret fits wherever it
+  moves.
 - `write` to an item of any other type is refused. Hegemony does not manage
   those items, and their secrets live in built-in fields the plugin does not
   write. Change them in Bitwarden.
