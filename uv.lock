@@ -531,7 +531,7 @@ requires-dist = [{ name = "hegemony-secret-sdk", editable = "packages/secret_sdk
 
 [[package]]
 name = "hegemony-secret-conjur"
-version = "0.5.0"
+version = "0.5.1"
 source = { editable = "plugins/secret_conjur" }
 dependencies = [
     { name = "hegemony-secret-sdk" },
