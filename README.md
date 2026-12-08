@@ -30,8 +30,10 @@ never values; a secret backend is what resolves a reference at run time.
 | [`hegemony-secret-conjur`](plugins/secret_conjur/README.md) | CyberArk Conjur Open Source backend (`conjur`): one Conjur variable per key of a secret, under a policy branch, over the REST API as a host with an API key. |
 | [`hegemony-secret-infisical`](plugins/secret_infisical/README.md) | Infisical backend (`infisical`): the secrets of one project environment, a folder per Hegemony secret, on Infisical Cloud or a self-hosted server, through Infisical's REST API. |
 
-The SDK and all plugin wheels are released together under one semver tag,
-`vX.Y.Z`, cut automatically when a releasable change merges to `main`. Plugin wheels depend on the exact SDK version from the same release.
+Each release is one semver tag, `vX.Y.Z`, started by a maintainer. It bumps and
+publishes only the packages with a releasable change since the last release, and
+every plugin when the SDK changes, so a package's versions can skip numbers. Each
+plugin depends on the exact SDK version it was built with.
 
 A plugin depends only on `hegemony-secret-sdk` (which depends only on `pydantic`) and
 exposes a `register(registry)` callable under the `hegemony.secret_backends`
@@ -303,17 +305,17 @@ Run every configured pre-commit hook manually:
 task precommit
 ```
 
-Releases are cut automatically when a releasable change merges to `main`; see
-[Contributing](CONTRIBUTING.md#releasing). Do not bump versions or push tags by
-hand. `task version:set -- X.Y.Z` and `task version:verify -- vX.Y.Z` stay
-available for trying the lockstep bump locally.
+A maintainer starts a release with `task release:run`; it bumps and publishes
+only the packages with a releasable change since the last one (`task
+release:scope` lists them). See [Contributing](CONTRIBUTING.md#releasing). Do
+not bump versions or push tags by hand.
 
 ## Contributing, security and licence
 
 - Read [Contributing](CONTRIBUTING.md) first. Every commit needs a DCO sign-off
-  (`git commit -s`) and follows Conventional Commits, because merges to `main`
-  drive releases: `feat`, `fix`, `perf` and `revert` commits publish a new
-  version.
+  (`git commit -s`) and follows Conventional Commits, because commits drive
+  releases: a `feat`, `fix`, `perf` or `revert` commit touching a package
+  publishes a new version of it at the next release.
 - Report vulnerabilities privately, as [SECURITY.md](SECURITY.md) describes, and
   do not open public issues for them.
 - Participation is governed by the [Code of Conduct](CODE_OF_CONDUCT.md).

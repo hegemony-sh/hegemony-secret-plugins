@@ -1,0 +1,146 @@
+# SPDX-FileCopyrightText: 2026 Rexonix s.r.o.
+# SPDX-FileContributor: Jakub Trávník <jakub.travnik@gmail.com>
+#
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+"""Decide which packages the next release bumps.
+
+A package is released when a commit since the last release tag touches its
+directory and is releasable under ``.releaserc.json``: ``feat``, ``fix``,
+``perf``, a revert or a breaking change. A ``ci``, ``test`` or ``docs`` commit,
+or a ``fix`` that touches no package directory, releases nothing. When the SDK
+is released every plugin is released too, because each pins the SDK's exact
+version.
+
+Usage:
+    python scripts/release_scope.py                    # since the last v* tag
+    python scripts/release_scope.py --since v0.7.1
+    python scripts/release_scope.py --github-output    # any=… and packages=… lines
+
+The default output lists one package directory per line with the commit
+subjects that release it, for a person to read.
+"""
+
+from __future__ import annotations
+
+import argparse
+import re
+import subprocess
+import sys
+from pathlib import Path
+from typing import NamedTuple
+
+from package_paths import PACKAGE_DIRS, PLUGIN_DIRS, ROOT
+
+SDK_DIR = PACKAGE_DIRS[0]
+
+
+class Commit(NamedTuple):
+    sha: str  # abbreviated
+    message: str
+
+    @property
+    def subject(self) -> str:
+        return self.message.split("\n", 1)[0]
+
+
+# The types .releaserc.json releases, with an optional scope; "!" before the
+# colon marks a breaking change of any type.
+_RELEASABLE_HEADER = re.compile(r"^(?:feat|fix|perf|revert)(?:\([^)]*\))?!?:\s")
+_BREAKING_HEADER = re.compile(r"^[a-z]+(?:\([^)]*\))?!:\s")
+_BREAKING_FOOTER = re.compile(r"^BREAKING[ -]CHANGE:\s", re.MULTILINE)
+_GIT_REVERT = re.compile(r'^Revert "')
+
+
+def is_releasable(message: str) -> bool:
+    """Whether a commit message releases under the repository's release rules."""
+    header = message.split("\n", 1)[0]
+    return bool(
+        _RELEASABLE_HEADER.match(header)
+        or _BREAKING_HEADER.match(header)
+        or _GIT_REVERT.match(header)
+        or _BREAKING_FOOTER.search(message)
+    )
+
+
+def _git(*args: str) -> str:
+    return subprocess.run(
+        ["git", *args], cwd=ROOT, check=True, capture_output=True, text=True
+    ).stdout
+
+
+def last_tag() -> str | None:
+    """The newest v* tag reachable from HEAD, or None before the first release."""
+    result = subprocess.run(
+        ["git", "describe", "--tags", "--abbrev=0", "--match", "v[0-9]*", "HEAD"],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+    )
+    return result.stdout.strip() or None
+
+
+def releasable_commits(since: str | None, package_dir: Path) -> list[Commit]:
+    """Releasable non-merge commits since ``since`` touching ``package_dir``, newest first."""
+    revisions = f"{since}..HEAD" if since else "HEAD"
+    path = package_dir.relative_to(ROOT).as_posix()
+    log = _git("log", "--no-merges", "--format=%h%x1f%B%x1e", revisions, "--", path)
+    commits = []
+    for entry in log.split("\x1e"):
+        sha, _, message = entry.strip().partition("\x1f")
+        if sha and is_releasable(message.strip()):
+            commits.append(Commit(sha, message.strip()))
+    return commits
+
+
+def scope(since: str | None) -> dict[Path, list[Commit]]:
+    """Package directory -> the commits that release it, for released packages only.
+
+    Before the first release (``since`` is None) every package is released.
+    A plugin released only because the SDK is gets an empty commit list.
+    """
+    released: dict[Path, list[Commit]] = {}
+    for package_dir in PACKAGE_DIRS:
+        commits = releasable_commits(since, package_dir)
+        if commits or since is None:
+            released[package_dir] = commits
+    if SDK_DIR in released:
+        for plugin_dir in PLUGIN_DIRS:
+            released.setdefault(plugin_dir, [])
+    return {
+        package_dir: released[package_dir]
+        for package_dir in PACKAGE_DIRS
+        if package_dir in released
+    }
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Decide which packages the next release bumps.")
+    parser.add_argument("--since", help="Last release tag (default: the newest v* tag)")
+    parser.add_argument(
+        "--github-output",
+        action="store_true",
+        help="Print any=true|false and packages=<space-separated directories>",
+    )
+    args = parser.parse_args(argv)
+    since = args.since or last_tag()
+    released = scope(since)
+    names = [package_dir.relative_to(ROOT).as_posix() for package_dir in released]
+    if args.github_output:
+        print(f"any={'true' if released else 'false'}")
+        print(f"packages={' '.join(names)}")
+        return 0
+    if not released:
+        print(f"Nothing to release since {since}.")
+        return 0
+    print(f"Released since {since or 'the start'}:")
+    for name, commits in zip(names, released.values(), strict=True):
+        reasons = [commit.subject for commit in commits] or ["SDK dependency"]
+        print(f"  {name}")
+        for reason in reasons:
+            print(f"    - {reason}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -228,9 +228,10 @@ commit. The commit-msg hook and CI enforce it through `commitlint.config.mjs`;
 a scope is optional and free-form (lower-case letters, digits and single dashes,
 at most 20 characters, comma-separated).
 
-The commit type matters more here than in most projects, because **a merge to
-`main` is a release**: `fix`, `perf`, `revert` and `feat` publish a new version
-of every package, and the other types do not. The table under
+The commit type matters more here than in most projects, because **commits
+decide releases**: at the next release, a `fix`, `perf`, `revert` or `feat`
+commit publishes a new version of each package whose directory it touches, and
+the other types publish nothing. The table under
 [Releasing](#releasing) lists them. Use `docs`, `ci`, `test`, `refactor` and
 `chore` for changes that must not ship, and `fix` or `feat` only for a change to
 the packages themselves.
@@ -274,26 +275,39 @@ repository or in a package of its own. A backend added here runs the shared
 
 ## Releasing
 
-A merge to `main` is a release. The `Release` workflow calls the shared
+A maintainer starts a release with `task release:run` (the `Release` workflow
+on `main`); merges collect on `main` until then. `task release:scope` shows
+beforehand what a release would bump.
+
+The workflow first lists the packages to release (`scripts/release_scope.py`):
+those with a releasable commit (see the table below) that touches the
+package's directory since the last tag, plus every plugin when the SDK is one
+of them, because each plugin pins the SDK's exact version. A `fix(ci)` or any
+commit outside the package directories releases nothing. When no package
+qualifies the run stops there. Otherwise it calls the shared
 `plugin-release.yml` release workflow of the Hegemony organization, pinned by
 commit in `.github/workflows/release.yml`, which runs
 [semantic-release](https://semantic-release.gitbook.io/):
 it reads the Conventional Commits since the last tag, derives the next
-version from them, bumps every package and SDK pin (`scripts/set_version.py`),
-refreshes `uv.lock`, builds the wheels and sdists, smoke-installs the wheels,
-prepends `CHANGELOG.md`, commits `chore(release): X.Y.Z [skip ci]`, tags
-`vX.Y.Z` and publishes the wheels, sdists and `SHA256SUMS` as the GitHub
-Release. The `pypi` job of `release.yml` then uploads the same wheels and
+version from them, sets it on the packages to release and moves every plugin's
+SDK pin to the SDK's version (`scripts/set_version.py --since`), refreshes
+`uv.lock`, prepends each released package's own `CHANGELOG.md`
+(`scripts/package_changelog.py`) and the repository's, builds and
+smoke-installs every package together, keeps only the released packages'
+wheels and sdists (`scripts/prune_dist.py`), commits
+`chore(release): X.Y.Z [skip ci]`, tags `vX.Y.Z` and publishes those files and
+`SHA256SUMS` as the GitHub Release. A package left out keeps its version, so
+versions can skip numbers (a plugin can go from 0.7.0 to 0.9.0); the tag
+names the release, which the Hegemony platform pins. The `pypi` job of `release.yml` then uploads the same wheels and
 sdists to PyPI with trusted publishing and PEP 740 attestations; it runs in
 the `pypi` environment, so a maintainer approves it. That job lives in this
 repository's workflow because trusted publishing does not work inside a
-reusable workflow. There is no manual step any more: do not bump versions or
-push `v*` tags by hand. The workflow releases as the organization's
+reusable workflow. Do not bump versions or push `v*` tags by hand. The workflow releases as the organization's
 `hegemony-release` GitHub App, from the `RELEASE_APP_CLIENT_ID` variable and the
 `RELEASE_APP_PRIVATE_KEY` secret set at organization level; the shared workflow
 fails fast with a clear message when the key is empty.
 
-| Commits since the last tag | Release |
+| Commits since the last tag (touching a package) | Release |
 |---|---|
 | `fix`, `perf`, `revert` | patch |
 | `feat` | minor |
