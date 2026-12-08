@@ -13,6 +13,10 @@ nests collections), so a path can split in more than one place; see
 The backend works on a snapshot of one organization's collections and items, taken
 from the Bitwarden CLI after a vault sync. Reads reuse a snapshot for
 ``cache_ttl_seconds``; writes and deletes always start from a fresh one.
+
+Right after a change, the CLI can still list the vault as it was before (seen with
+``bw`` 2026.6 on a slow machine). Every write and delete therefore waits until a fresh
+snapshot shows its own change, so a read that follows sees it.
 """
 
 from __future__ import annotations
@@ -21,7 +25,7 @@ import builtins
 import logging
 import threading
 import time
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any, Protocol
 from urllib.parse import urlsplit
@@ -35,6 +39,9 @@ logger = logging.getLogger(__name__)
 DEFAULT_TIMEOUT_SECONDS = 30
 DEFAULT_CACHE_TTL_SECONDS = 30
 DEFAULT_BW_PATH = "bw"
+# How long a write waits for the CLI to list its own change, and how often it looks.
+DEFAULT_SETTLE_TIMEOUT_SECONDS = 15.0
+_SETTLE_POLL_SECONDS = 0.25
 
 _ITEM_LOGIN = 1
 _ITEM_SECURE_NOTE = 2
@@ -252,14 +259,22 @@ class BitwardenBackend:
         password = data["password"]
     """
 
-    def __init__(self, config: BitwardenConfig, *, cli: Cli | None = None) -> None:
+    def __init__(
+        self,
+        config: BitwardenConfig,
+        *,
+        cli: Cli | None = None,
+        settle_timeout: float = DEFAULT_SETTLE_TIMEOUT_SECONDS,
+    ) -> None:
         """Initialize the backend. Nothing starts until the first call.
 
         Args:
             config: Bitwarden backend configuration
             cli: Optional ``bw serve`` handle, for tests
+            settle_timeout: Seconds a write waits for the CLI to list its change
         """
         self._config = config
+        self._settle_timeout = settle_timeout
         self._cli: Cli = cli or BwServe(
             bw_path=config.bw_path,
             server_url=config.server_url,
@@ -363,6 +378,16 @@ class BitwardenBackend:
                 items=tuple(items),
             )
             return self._snapshot
+
+    def _wait_until(self, settled: Callable[[_Snapshot], bool]) -> bool:
+        """Refresh until ``settled`` holds for the snapshot; ``False`` on timeout."""
+        deadline = time.monotonic() + self._settle_timeout
+        while True:
+            if settled(self._refresh()):
+                return True
+            if time.monotonic() >= deadline:
+                return False
+            time.sleep(_SETTLE_POLL_SECONDS)
 
     def _current(self) -> tuple[_Snapshot, bool]:
         """A snapshot no older than the cache TTL, and whether it was just fetched."""
@@ -488,8 +513,10 @@ class BitwardenBackend:
                     self._create(snapshot, path, data)
                 else:
                     self._update(item, data)
-            finally:
+            except BaseException:
                 self._snapshot = None
+                raise
+            # On success the snapshot is the one that showed the change: keep it.
 
     def _create(self, snapshot: _Snapshot, path: str, data: Mapping[str, Any]) -> None:
         candidates = split_candidates(path, snapshot.collections)
@@ -500,7 +527,7 @@ class BitwardenBackend:
             )
         # Longest collection name first: the most specific collection gets the item.
         collection_id, name = candidates[0]
-        self._cli.request(
+        created = self._cli.request(
             "POST",
             "/object/item",
             body={
@@ -516,6 +543,15 @@ class BitwardenBackend:
                 "fields": self._custom_fields(data),
             },
         )
+        item_id = _mapping(created).get("id")
+        if isinstance(item_id, str) and not self._wait_until(
+            lambda snapshot: any(i.id == item_id for i in snapshot.items)
+        ):
+            logger.warning(
+                "Bitwarden CLI did not list the new item %r within %g s",
+                name,
+                self._settle_timeout,
+            )
 
     def _update(self, item: _Item, data: Mapping[str, Any]) -> None:
         if item.type != _ITEM_SECURE_NOTE:
@@ -530,10 +566,15 @@ class BitwardenBackend:
             "PUT", f"/object/item/{item.id}", body={**item.raw, "fields": self._custom_fields(data)}
         )
         # For a user who may only view the item, older CLIs save just its folder and
-        # favourite flag, and still report success. Read it back to be sure.
-        saved = next((i for i in self._refresh().items if i.id == item.id), None)
+        # favourite flag, and still report success. Read it back to be sure, giving
+        # the CLI time to list the change.
         expected = {name: str(value) for name, value in data.items()}
-        if saved is None or self._custom_values(saved) != expected:
+
+        def saved(snapshot: _Snapshot) -> bool:
+            current = next((i for i in snapshot.items if i.id == item.id), None)
+            return current is not None and self._custom_values(current) == expected
+
+        if not self._wait_until(saved):
             raise BitwardenCliError(
                 f"Bitwarden did not save the change to {item.name!r}: the user may only "
                 "view this item. Give it Can edit access to the item's collection."
@@ -574,14 +615,25 @@ class BitwardenBackend:
             item = self._find(self._refresh(), path)
             if item is None:
                 return
+            item_id = item.id
+            # Whatever happens next, the snapshot that lists the item is out of date.
+            self._snapshot = None
             try:
-                self._cli.request("DELETE", f"/object/item/{item.id}")
+                self._cli.request("DELETE", f"/object/item/{item_id}")
             except BitwardenCliError as exc:
                 # Another caller can remove the item after the successful lookup.
                 if not exc.not_found:
                     raise
-            finally:
-                self._snapshot = None
+            else:
+                if not self._wait_until(
+                    lambda snapshot: all(i.id != item_id for i in snapshot.items)
+                ):
+                    logger.warning(
+                        "Bitwarden CLI still lists the deleted item %r after %g s",
+                        item.name,
+                        self._settle_timeout,
+                    )
+                    self._snapshot = None
 
     # builtins.list because the method name shadows the builtin in class scope.
     def list(self, path: str = "") -> builtins.list[str]:

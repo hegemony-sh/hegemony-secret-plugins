@@ -22,6 +22,7 @@ from hegemony_secret_bitwarden import (
     BitwardenBackend,
     BitwardenCliError,
     BitwardenConfig,
+    backend as backend_module,
     build_bitwarden_backend,
     register,
 )
@@ -63,6 +64,11 @@ class FakeCli:
         # Older CLIs, for a user who may only view an item: the update reports
         # success but the server keeps the item as it was.
         self.ignore_updates = False
+        # The CLI can list the vault as it was before a change for a while: the
+        # next ``lag`` item listings after each change show the old items.
+        self.lag = 0
+        self._stale: list[dict[str, Any]] = []
+        self._stale_left = 0
         self._ids = (f"i0000000-0000-4000-8000-{n:012d}" for n in itertools.count(1))
 
     def add(self, name: str, collections: list[str], **extra: Any) -> str:
@@ -99,12 +105,17 @@ class FakeCli:
             data = [c for c in self.collections if c["organizationId"] == org]
             return {"object": "list", "data": copy.deepcopy(data)}
         if (method, path) == ("GET", "/list/object/items"):
-            data = [
-                i for i in self.items if i["organizationId"] == org and not i.get("deletedDate")
-            ]
+            items = self.items
+            if self._stale_left:
+                self._stale_left -= 1
+                items = self._stale
+            data = [i for i in items if i["organizationId"] == org and not i.get("deletedDate")]
             return {"object": "list", "data": copy.deepcopy(data)}
         if self.refuse_writes and method in ("POST", "PUT", "DELETE"):
             raise BitwardenCliError("Bitwarden CLI: You do not have permission to edit this.")
+        if self.lag and method in ("POST", "PUT", "DELETE") and not self._stale_left:
+            self._stale = copy.deepcopy(self.items)
+            self._stale_left = self.lag
         if (method, path) == ("POST", "/object/item"):
             item = {**copy.deepcopy(body), "id": next(self._ids), "object": "item"}
             self.items.append(item)
@@ -136,8 +147,17 @@ def cli() -> FakeCli:
     return FakeCli()
 
 
-def make(cli: FakeCli, **overrides: Any) -> BitwardenBackend:
-    return BitwardenBackend(BitwardenConfig.from_dict({**CONFIG, **overrides}), cli=cli)
+@pytest.fixture(autouse=True)
+def quick_settle(monkeypatch):
+    monkeypatch.setattr(backend_module, "_SETTLE_POLL_SECONDS", 0.001)
+
+
+def make(cli: FakeCli, *, settle_timeout: float = 5.0, **overrides: Any) -> BitwardenBackend:
+    return BitwardenBackend(
+        BitwardenConfig.from_dict({**CONFIG, **overrides}),
+        cli=cli,
+        settle_timeout=settle_timeout,
+    )
 
 
 # --- registration and config -----------------------------------------------------
@@ -463,7 +483,7 @@ def test_write_starts_from_a_fresh_sync_and_a_refusal_surfaces(cli):
 
 
 def test_update_the_server_silently_ignored_is_an_error(cli):
-    backend = make(cli)
+    backend = make(cli, settle_timeout=0.05)
     backend.write("Network/db", {"password": "orig"})
     cli.ignore_updates = True
 
@@ -472,6 +492,36 @@ def test_update_the_server_silently_ignored_is_an_error(cli):
 
     assert "changed" not in str(caught.value)
     assert backend.read("Network/db") == {"password": "orig"}
+
+
+def test_reads_see_each_change_while_the_cli_lists_old_data(cli):
+    cli.lag = 3
+    backend = make(cli)
+
+    backend.write("Network/db", {"user": "admin", "password": "orig"})
+    assert backend.read("Network/db") == {"user": "admin", "password": "orig"}
+
+    backend.write("Network/db", {"user": "admin", "password": "rotated"})
+    assert backend.read("Network/db") == {"user": "admin", "password": "rotated"}
+
+    backend.delete("Network/db")
+    assert backend.read("Network/db") is None
+
+    backend.write("Network/db", {"password": "again"})
+    assert backend.read("Network/db") == {"password": "again"}
+    assert len(cli.items) == 2  # the trashed one and the new one, no duplicate
+
+
+def test_a_change_the_cli_never_lists_only_warns(cli, caplog):
+    backend = make(cli, settle_timeout=0.05)
+    backend.write("Network/old", {"password": "orig"})
+    cli.lag = 1_000_000
+
+    backend.write("Network/new", {"password": "orig"})
+    backend.delete("Network/old")
+
+    assert "did not list the new item 'new'" in caplog.text
+    assert "still lists the deleted item 'old'" in caplog.text
 
 
 def test_write_drops_the_cached_copy(cli):

@@ -237,6 +237,11 @@ does not read `NO_PROXY`.
   so a value changed elsewhere can take that long to be seen. A read that finds
   nothing in a cached copy syncs again before answering, and writes and deletes
   always start from a fresh sync.
+- **Waiting for changes.** Right after a change, `bw` can still list the vault
+  as it was. Each write and delete syncs again until `bw` lists the change, for
+  up to 15 seconds, so the next read sees it. A create or delete that is still
+  not listed then only logs a warning; an update that is not listed raises the
+  error above.
 - **Processes.** Each API and worker process starts its own `bw` on first use
   and keeps it until the backend is reconfigured or the process exits. Testing
   the backend from its settings page logs in afresh every time. If `bw serve`
