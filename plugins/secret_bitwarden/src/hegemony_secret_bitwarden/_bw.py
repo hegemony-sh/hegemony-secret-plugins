@@ -326,6 +326,7 @@ class BwServe:
         self, process: subprocess.Popen[bytes], socket_path: str, log_path: Path
     ) -> None:
         deadline = time.monotonic() + _STARTUP_TIMEOUT_SECONDS
+        seen = "no socket yet"
         while True:
             if process.poll() is not None:
                 output = log_path.read_text(errors="replace") if log_path.exists() else ""
@@ -333,13 +334,21 @@ class BwServe:
             if os.path.exists(socket_path):
                 try:
                     status = self._send("GET", "/status", None, None)
-                except (OSError, BitwardenCliError):
+                except (OSError, BitwardenCliError) as exc:
                     status = None
+                    seen = f"status request failed ({type(exc).__name__})"
                 template = status.get("template") if isinstance(status, dict) else None
-                if isinstance(template, dict) and template.get("status") == "unlocked":
-                    return
+                if isinstance(template, dict):
+                    if template.get("status") == "unlocked":
+                        return
+                    seen = f"vault {str(template.get('status'))[:20]}"
             if time.monotonic() > deadline:
-                raise BitwardenCliError("bw serve did not become ready in time")
+                output = log_path.read_text(errors="replace") if log_path.exists() else ""
+                last = _last_line(output) if output.strip() else "no output"
+                raise BitwardenCliError(
+                    f"bw serve did not become ready in {_STARTUP_TIMEOUT_SECONDS} s "
+                    f"({seen}; last output: {last})"
+                )
             time.sleep(0.2)
 
     # --- HTTP -----------------------------------------------------------------------

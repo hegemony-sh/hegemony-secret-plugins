@@ -266,7 +266,7 @@ def test_missing_cli_is_reported(tmp_path):
 def test_a_cli_that_never_unlocks_times_out(fake_bw, monkeypatch):
     monkeypatch.setenv("FAKE_BW_FAIL", "locked")
     monkeypatch.setattr("hegemony_secret_bitwarden._bw._STARTUP_TIMEOUT_SECONDS", 1)
-    with pytest.raises(BitwardenCliError, match="did not become ready"):
+    with pytest.raises(BitwardenCliError, match=r"did not become ready in 1 s \(vault locked; "):
         _serve(fake_bw).request("GET", "/one")
 
 
