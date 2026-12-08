@@ -527,6 +527,14 @@ class BitwardenBackend:
             )
         # Longest collection name first: the most specific collection gets the item.
         collection_id, name = candidates[0]
+        tied = [c for c, item in candidates if item == name]
+        if len(tied) > 1:
+            # Same prefix, so same name: the collections may grant different access.
+            prefix = path[: -len(name) - 1]
+            raise ValueError(
+                f"Bitwarden collection name {prefix!r} is ambiguous ({len(tied)} "
+                "collections); use the collection id instead of its name"
+            )
         created = self._cli.request(
             "POST",
             "/object/item",

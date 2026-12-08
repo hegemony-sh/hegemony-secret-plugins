@@ -122,6 +122,18 @@ class _UnixConnection(http.client.HTTPConnection):
         self.sock = sock
 
 
+def _safe_to_replay(method: str, path: str, error: Exception) -> bool:
+    """Whether a request that failed with ``error`` can be sent again.
+
+    A refused or missing socket means nothing was sent. Otherwise only requests
+    that do the same thing twice may be repeated: a second ``POST /object/item``
+    would create a second item.
+    """
+    if isinstance(error, (ConnectionRefusedError, FileNotFoundError)):
+        return True
+    return method != "POST" or path == "/sync"
+
+
 def _shutdown(state: dict[str, Any]) -> None:
     """Stop the process and remove its directory; safe to call more than once."""
     process: subprocess.Popen[bytes] | None = state.pop("process", None)
@@ -191,10 +203,18 @@ class BwServe:
             self._ensure_running()
             try:
                 return self._send(method, path, query, body)
-            except (ConnectionError, FileNotFoundError):
+            except (ConnectionError, FileNotFoundError) as exc:
                 process = self._state.get("process")
                 if process is not None and process.poll() is None:
                     raise
+                if not _safe_to_replay(method, path, exc):
+                    # The CLI may have sent the change before it died: sending it
+                    # again could create a second item. The next request restarts it.
+                    logger.warning("bw serve exited during %s %s", method, path)
+                    raise BitwardenCliError(
+                        f"bw serve exited during {method} {path}: the change may or may "
+                        "not have been saved. Check Bitwarden before trying again."
+                    ) from None
             # The process went away under us: start it again and retry once.
             logger.warning("bw serve exited unexpectedly; starting it again")
             self._ensure_running()

@@ -494,6 +494,19 @@ def test_update_the_server_silently_ignored_is_an_error(cli):
     assert backend.read("Network/db") == {"password": "orig"}
 
 
+def test_create_refuses_two_collections_with_the_same_name(cli):
+    twin = "c0000000-0000-4000-8000-000000000009"
+    cli.collections.append({"id": twin, "organizationId": ORG, "name": "Network"})
+    backend = make(cli)
+
+    with pytest.raises(ValueError, match="'Network' is ambiguous"):
+        backend.write("Network/db", {"password": "x"})
+    assert cli.items == []
+
+    backend.write(f"{twin}/db", {"password": "x"})
+    assert cli.items[0]["collectionIds"] == [twin]
+
+
 def test_reads_see_each_change_while_the_cli_lists_old_data(cli):
     cli.lag = 3
     backend = make(cli)

@@ -184,6 +184,18 @@ def test_a_dead_process_is_started_again(fake_bw):
         serve.close()
 
 
+def test_a_create_is_not_sent_again_when_the_process_dies_during_it(fake_bw):
+    serve = _serve(fake_bw)
+    try:
+        first = serve.request("GET", "/one")["pid"]
+        with pytest.raises(BitwardenCliError, match="may or may not have been saved"):
+            serve.request("POST", "/die")
+        assert [c["args"][0] for c in _calls(fake_bw)].count("serve") == 1
+        assert serve.request("GET", "/two")["pid"] != first
+    finally:
+        serve.close()
+
+
 def test_restart_and_close_start_afresh_on_the_next_request(fake_bw):
     serve = _serve(fake_bw)
     try:
