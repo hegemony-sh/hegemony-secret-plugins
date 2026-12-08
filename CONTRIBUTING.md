@@ -236,7 +236,7 @@ until the account is set. To run them yourself, with `bws` on the PATH (or
 
 ```bash
 HEGEMONY_IT_BWS_ACCESS_TOKEN=... HEGEMONY_IT_BWS_PROJECT_ID=... \
-  task test:integration:bitwarden-sm
+  task test:integration:bitwarden-sm-cloud
 ```
 
 ## Commits and pull requests

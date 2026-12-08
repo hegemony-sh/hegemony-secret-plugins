@@ -111,8 +111,14 @@ tasks:
     cmds:
       - uv run pytest tests/integration/test_infisical_integration.py -v --tb=short
 
-  test:integration:bitwarden-sm:
-    desc: "Run the Bitwarden Secrets Manager plugin against a bitwarden.com test project through bws. Needs HEGEMONY_IT_BWS_ACCESS_TOKEN and HEGEMONY_IT_BWS_PROJECT_ID (HEGEMONY_IT_BWS_SERVER_URL and HEGEMONY_IT_BWS_PATH optional); without them every test skips"
+  test:integration:bitwarden-sm-cloud:
+    desc: "Run the Bitwarden Secrets Manager plugin against a bitwarden.com test project through bws. Needs HEGEMONY_IT_BWS_ACCESS_TOKEN and HEGEMONY_IT_BWS_PROJECT_ID (HEGEMONY_IT_BWS_SERVER_URL and HEGEMONY_IT_BWS_PATH optional)"
+    # Without these pytest skips every test, and the task would look green.
+    preconditions:
+      - sh: command -v "${HEGEMONY_IT_BWS_PATH:-bws}"
+        msg: Install the Bitwarden Secrets Manager CLI (bws), or set HEGEMONY_IT_BWS_PATH
+      - sh: test -n "$HEGEMONY_IT_BWS_ACCESS_TOKEN" && test -n "$HEGEMONY_IT_BWS_PROJECT_ID"
+        msg: Set the HEGEMONY_IT_BWS_* variables for the test project (see tests/integration/test_bitwarden_sm_integration.py)
     cmds:
       - uv run pytest tests/integration/test_bitwarden_sm_integration.py -v --tb=short
 
@@ -151,7 +157,6 @@ tasks:
       - task: test:integration:vaultwarden
       - task: test:integration:conjur
       - task: test:integration:infisical
-      - task: test:integration:bitwarden-sm
 
   reuse:lint:
     desc: Verify REUSE 3.3 SPDX compliance

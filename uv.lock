@@ -533,7 +533,7 @@ requires-dist = [{ name = "hegemony-secret-sdk", editable = "packages/secret_sdk
 
 [[package]]
 name = "hegemony-secret-bitwarden-sm"
-version = "0.7.0"
+version = "0.7.1"
 source = { editable = "plugins/secret_bitwarden_sm" }
 dependencies = [
     { name = "hegemony-secret-sdk" },
