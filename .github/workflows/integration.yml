@@ -12,7 +12,10 @@ name: Integration
 # at most. Cloud services (1Password, Bitwarden, Infisical Cloud) are tested
 # against a real test account, nightly, from `main` only.
 #
-# The pinned versions run on every pull request and push. The nightly run also
+# The pinned versions run on every push to `main`, nightly and by hand. A pull
+# request runs only the backends it can affect (scripts/integration_scope.py):
+# the plugin it changes, or all of them when it changes what they share. The
+# nightly run also
 # tries each server's `latest` image, so a new release that breaks the plugin
 # shows up before a user meets it; when it passes, add the new version to the
 # pinned list.
@@ -39,8 +42,41 @@ env:
   UV_PYTHON: "3.14"
 
 jobs:
+  # Which backends this run tests: on a pull request, those its changes can
+  # affect; otherwise all of them.
+  changes:
+    name: Choose integration jobs
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      vault: ${{ steps.scope.outputs.vault }}
+      bitwarden: ${{ steps.scope.outputs.bitwarden }}
+      conjur: ${{ steps.scope.outputs.conjur }}
+      infisical: ${{ steps.scope.outputs.infisical }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          # A pull request checks out its merge commit; the first parent is the
+          # base branch, so the two commits give exactly the request's changes.
+          fetch-depth: 2
+
+      - name: Choose the backends
+        id: scope
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            git diff --name-only HEAD^1 HEAD | python3 scripts/integration_scope.py >> "$GITHUB_OUTPUT"
+          else
+            python3 scripts/integration_scope.py --all >> "$GITHUB_OUTPUT"
+          fi
+          cat "$GITHUB_OUTPUT"
+
   vault-openbao:
     name: ${{ matrix.backend }} ${{ matrix.version }}
+    needs: changes
+    if: needs.changes.outputs.vault == 'true'
     # GitHub-hosted on purpose, not vars.CI_RUNNER: the jobs need Docker, and a
     # fork's pull request must not run on the self-hosted host (see ci.yml).
     runs-on: ubuntu-latest
@@ -123,6 +159,8 @@ jobs:
   # older servers, so those get the last CLI that works with them.
   vaultwarden:
     name: vaultwarden ${{ matrix.server }} + bw ${{ matrix.bw }}
+    needs: changes
+    if: needs.changes.outputs.bitwarden == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
@@ -209,6 +247,8 @@ jobs:
   # load their own policy. The image serves plain http on loopback.
   conjur:
     name: conjur ${{ matrix.version }}
+    needs: changes
+    if: needs.changes.outputs.conjur == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     strategy:
@@ -272,6 +312,8 @@ jobs:
   # start runs every database migration, which takes about a minute.
   infisical:
     name: infisical ${{ matrix.version }}
+    needs: changes
+    if: needs.changes.outputs.infisical == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
