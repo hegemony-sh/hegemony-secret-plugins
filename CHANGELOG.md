@@ -1,3 +1,10 @@
+## [0.4.2](https://github.com/hegemony-sh/hegemony-secret-plugins/compare/v0.4.1...v0.4.2) (2026-12-08)
+
+### Bug Fixes
+
+* **1password:** skip a Connect update that changes nothing ([b45a3ce](https://github.com/hegemony-sh/hegemony-secret-plugins/commit/b45a3ce75f3e8dbb2ef77181a26f17881b3ed51c))
+* **1password:** wait for an update's values, not its version ([465cebc](https://github.com/hegemony-sh/hegemony-secret-plugins/commit/465cebc05fc90a571493652ef6b4e93f4e27b45a))
+
 ## [0.4.1](https://github.com/hegemony-sh/hegemony-secret-plugins/compare/v0.4.0...v0.4.1) (2026-12-08)
 
 ### Bug Fixes
