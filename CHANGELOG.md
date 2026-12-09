@@ -1,3 +1,17 @@
+## [0.8.0](https://github.com/hegemony-sh/hegemony-secret-plugins/compare/v0.7.1...v0.8.0) (2026-12-09)
+
+### Features
+
+* **bitwarden-sm:** add a Bitwarden Secrets Manager backend ([394d2f1](https://github.com/hegemony-sh/hegemony-secret-plugins/commit/394d2f1d32f27ba636c29b36f80bbeddffded495))
+* **bitwarden-sm:** align with 0.7.1 and run the cloud test as its own task ([62515bf](https://github.com/hegemony-sh/hegemony-secret-plugins/commit/62515bff3a02a2376b94b03358083ed79004b6fd))
+
+### Bug Fixes
+
+* **bitwarden-sm:** count only an HTTP 429 as a rate limit ([ae5a61a](https://github.com/hegemony-sh/hegemony-secret-plugins/commit/ae5a61a36659c98d1339deae885c85f790a3fde9))
+* **bitwarden-sm:** keep the canonical project id and write valid TOML ([dfebded](https://github.com/hegemony-sh/hegemony-secret-plugins/commit/dfebdedb031501b95c23e479ab31fa1b6a8c87d0))
+* **bitwarden-sm:** leave keys no path can name out of listings ([44fdece](https://github.com/hegemony-sh/hegemony-secret-plugins/commit/44fdece931b101cdbb76305f09f32861390af874))
+* **bitwarden-sm:** wait out Bitwarden's rate limit instead of failing ([17f11e1](https://github.com/hegemony-sh/hegemony-secret-plugins/commit/17f11e14be47952342f160f89b206040d05b7506))
+
 ## [0.7.1](https://github.com/hegemony-sh/hegemony-secret-plugins/compare/v0.7.0...v0.7.1) (2026-12-08)
 
 ### Bug Fixes
