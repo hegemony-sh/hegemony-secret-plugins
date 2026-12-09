@@ -36,6 +36,13 @@ publishes only the packages with a releasable change since the last release, and
 every plugin when the SDK changes, so a package's versions can skip numbers. Each
 plugin depends on the exact SDK version it was built with.
 
+The tag and a package's version are two different things. The tag names a
+snapshot of the whole repository, the one the platform pins. A package's version
+is the tag of the release that last published it, so `hegemony-secret-vault`
+0.7.1 is in Release v0.7.1 even when a later tag left it unchanged. Each Release's
+notes end with a table of every package and its version at that tag, marking the
+ones that Release published.
+
 A plugin depends only on `hegemony-secret-sdk` (which depends only on `pydantic`) and
 exposes a `register(registry)` callable under the `hegemony.secret_backends`
 entry-point group. Secret backends are leaf components — the host injects no services or

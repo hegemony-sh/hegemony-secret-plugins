@@ -17,6 +17,7 @@ Usage:
     python scripts/release_scope.py                    # since the last v* tag
     python scripts/release_scope.py --since v0.7.1
     python scripts/release_scope.py --github-output    # any=… and packages=… lines
+    python scripts/release_scope.py --notes 0.8.0      # the release notes' package table
 
 The default output lists one package directory per line with the commit
 subjects that release it, for a person to read.
@@ -28,6 +29,7 @@ import argparse
 import re
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 from typing import NamedTuple
 
@@ -121,6 +123,39 @@ def scope(since: str | None) -> dict[Path, list[Commit]]:
     }
 
 
+def _project(package_dir: Path) -> dict:
+    with (package_dir / "pyproject.toml").open("rb") as file:
+        return tomllib.load(file)["project"]
+
+
+def notes(released: dict[Path, list[Commit]], version: str) -> str:
+    """The release notes' table of every package and its version after the release.
+
+    semantic-release appends it to the notes of the commits. The release tag
+    names a snapshot of the whole repository, which the platform pins; each
+    package keeps its own version, the tag of the release that last published
+    it. The table shows both: a released package gets ``version``, any other
+    keeps the version its ``pyproject.toml`` holds, and the last column marks
+    what this release publishes.
+    """
+    lines = [
+        "### Package versions at this tag",
+        "",
+        "| Package | Version | Published by this release |",
+        "| --- | --- | --- |",
+    ]
+    for package_dir in PACKAGE_DIRS:
+        project = _project(package_dir)
+        if package_dir not in released:
+            mark, package_version = "", project["version"]
+        elif released[package_dir]:
+            mark, package_version = "yes", version
+        else:
+            mark, package_version = "yes, for the new SDK version", version
+        lines.append(f"| `{project['name']}` | {package_version} | {mark} |")
+    return "\n".join(lines)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Decide which packages the next release bumps.")
     parser.add_argument("--since", help="Last release tag (default: the newest v* tag)")
@@ -129,10 +164,19 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="Print any=true|false and packages=<space-separated directories>",
     )
+    parser.add_argument(
+        "--notes",
+        metavar="VERSION",
+        help="Print the release notes' table of every package, the released ones at VERSION",
+    )
     args = parser.parse_args(argv)
     since = args.since or last_tag()
     released = scope(since)
     names = [package_dir.relative_to(ROOT).as_posix() for package_dir in released]
+    if args.notes:
+        if released:
+            print(notes(released, args.notes))
+        return 0
     if args.github_output:
         print(f"any={'true' if released else 'false'}")
         print(f"packages={' '.join(names)}")
