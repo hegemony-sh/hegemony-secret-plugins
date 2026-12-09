@@ -64,6 +64,10 @@ def repo(tmp_path, monkeypatch):
     alpha = tmp_path / "plugins" / "alpha"
     beta = tmp_path / "plugins" / "beta"
     for package_dir in (sdk, alpha, beta):
+        package_dir.mkdir(parents=True)
+        (package_dir / "pyproject.toml").write_text(
+            f'[project]\nname = "hegemony-{package_dir.name}"\n'
+        )
         _commit(tmp_path, f"{package_dir.relative_to(tmp_path)}/src.py", "feat: start")
     _git(tmp_path, "tag", "v0.1.0")
     monkeypatch.setattr(release_scope, "ROOT", tmp_path)
@@ -147,6 +151,35 @@ def test_github_output(repo, capsys):
 def test_github_output_when_nothing_changed(repo, capsys):
     assert release_scope.main(["--since", "v0.1.0", "--github-output"]) == 0
     assert capsys.readouterr().out.splitlines() == ["any=false", "packages="]
+
+
+def test_notes_list_only_the_released_packages(repo, capsys):
+    _commit(repo, "plugins/beta/src.py", "fix(beta): mend")
+    assert release_scope.main(["--since", "v0.1.0", "--notes", "0.2.0"]) == 0
+    assert capsys.readouterr().out.splitlines() == [
+        "### Packages in this release",
+        "",
+        "* `hegemony-beta` 0.2.0",
+        "",
+        "The other packages keep the version of their last release.",
+    ]
+
+
+def test_notes_after_an_sdk_release_list_every_package(repo, capsys):
+    _commit(repo, "packages/sdk/src.py", "feat(sdk): add")
+    assert release_scope.main(["--since", "v0.1.0", "--notes", "0.2.0"]) == 0
+    assert capsys.readouterr().out.splitlines() == [
+        "### Packages in this release",
+        "",
+        "* `hegemony-sdk` 0.2.0",
+        "* `hegemony-alpha` 0.2.0",
+        "* `hegemony-beta` 0.2.0",
+    ]
+
+
+def test_notes_are_empty_when_nothing_is_released(repo, capsys):
+    assert release_scope.main(["--since", "v0.1.0", "--notes", "0.2.0"]) == 0
+    assert capsys.readouterr().out == ""
 
 
 def test_changelog_section_groups_commits():

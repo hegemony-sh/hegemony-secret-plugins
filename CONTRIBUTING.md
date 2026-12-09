@@ -317,7 +317,9 @@ SDK pin to the SDK's version (`scripts/set_version.py --since`), refreshes
 smoke-installs every package together, keeps only the released packages'
 wheels and sdists (`scripts/prune_dist.py`), commits
 `chore(release): X.Y.Z [skip ci]`, tags `vX.Y.Z` and publishes those files and
-`SHA256SUMS` as the GitHub Release. A package left out keeps its version, so
+`SHA256SUMS` as the GitHub Release. The release notes end with the list of
+packages the release publishes (`scripts/release_scope.py --notes`), so a
+reader can tell which packages carry the version. A package left out keeps its version, so
 versions can skip numbers (a plugin can go from 0.7.0 to 0.9.0); the tag
 names the release, which the Hegemony platform pins. The `pypi` job of `release.yml` then uploads the same wheels and
 sdists to PyPI with trusted publishing and PEP 740 attestations; it runs in

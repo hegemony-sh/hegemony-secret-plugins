@@ -17,6 +17,7 @@ Usage:
     python scripts/release_scope.py                    # since the last v* tag
     python scripts/release_scope.py --since v0.7.1
     python scripts/release_scope.py --github-output    # any=… and packages=… lines
+    python scripts/release_scope.py --notes 0.8.0      # the release notes' package list
 
 The default output lists one package directory per line with the commit
 subjects that release it, for a person to read.
@@ -28,6 +29,7 @@ import argparse
 import re
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 from typing import NamedTuple
 
@@ -121,6 +123,26 @@ def scope(since: str | None) -> dict[Path, list[Commit]]:
     }
 
 
+def distribution_name(package_dir: Path) -> str:
+    """The name PyPI knows the package by, from its ``pyproject.toml``."""
+    with (package_dir / "pyproject.toml").open("rb") as file:
+        return tomllib.load(file)["project"]["name"]
+
+
+def notes(released: dict[Path, list[Commit]], version: str) -> str:
+    """The release notes' list of the packages this release publishes.
+
+    semantic-release appends it to the notes of the commits, so a reader of
+    the GitHub Release or CHANGELOG.md sees which packages carry the version
+    the tag names and that the others keep theirs.
+    """
+    lines = ["### Packages in this release", ""]
+    lines += [f"* `{distribution_name(package_dir)}` {version}" for package_dir in released]
+    if len(released) < len(PACKAGE_DIRS):
+        lines += ["", "The other packages keep the version of their last release."]
+    return "\n".join(lines)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Decide which packages the next release bumps.")
     parser.add_argument("--since", help="Last release tag (default: the newest v* tag)")
@@ -129,10 +151,19 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="Print any=true|false and packages=<space-separated directories>",
     )
+    parser.add_argument(
+        "--notes",
+        metavar="VERSION",
+        help="Print the release notes' list of the packages released as VERSION",
+    )
     args = parser.parse_args(argv)
     since = args.since or last_tag()
     released = scope(since)
     names = [package_dir.relative_to(ROOT).as_posix() for package_dir in released]
+    if args.notes:
+        if released:
+            print(notes(released, args.notes))
+        return 0
     if args.github_output:
         print(f"any={'true' if released else 'false'}")
         print(f"packages={' '.join(names)}")
