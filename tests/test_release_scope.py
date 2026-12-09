@@ -66,7 +66,7 @@ def repo(tmp_path, monkeypatch):
     for package_dir in (sdk, alpha, beta):
         package_dir.mkdir(parents=True)
         (package_dir / "pyproject.toml").write_text(
-            f'[project]\nname = "hegemony-{package_dir.name}"\n'
+            f'[project]\nname = "hegemony-{package_dir.name}"\nversion = "0.1.0"\n'
         )
         _commit(tmp_path, f"{package_dir.relative_to(tmp_path)}/src.py", "feat: start")
     _git(tmp_path, "tag", "v0.1.0")
@@ -153,27 +153,34 @@ def test_github_output_when_nothing_changed(repo, capsys):
     assert capsys.readouterr().out.splitlines() == ["any=false", "packages="]
 
 
-def test_notes_list_only_the_released_packages(repo, capsys):
+_TABLE_HEAD = [
+    "### Package versions at this tag",
+    "",
+    "| Package | Version | Published by this release |",
+    "| --- | --- | --- |",
+]
+
+
+def test_notes_list_every_package_and_mark_the_released_one(repo, capsys):
     _commit(repo, "plugins/beta/src.py", "fix(beta): mend")
     assert release_scope.main(["--since", "v0.1.0", "--notes", "0.2.0"]) == 0
     assert capsys.readouterr().out.splitlines() == [
-        "### Packages in this release",
-        "",
-        "* `hegemony-beta` 0.2.0",
-        "",
-        "The other packages keep the version of their last release.",
+        *_TABLE_HEAD,
+        "| `hegemony-sdk` | 0.1.0 |  |",
+        "| `hegemony-alpha` | 0.1.0 |  |",
+        "| `hegemony-beta` | 0.2.0 | yes |",
     ]
 
 
-def test_notes_after_an_sdk_release_list_every_package(repo, capsys):
+def test_notes_after_an_sdk_release_say_why_the_plugins_moved(repo, capsys):
     _commit(repo, "packages/sdk/src.py", "feat(sdk): add")
+    _commit(repo, "plugins/alpha/src.py", "fix(alpha): mend")
     assert release_scope.main(["--since", "v0.1.0", "--notes", "0.2.0"]) == 0
     assert capsys.readouterr().out.splitlines() == [
-        "### Packages in this release",
-        "",
-        "* `hegemony-sdk` 0.2.0",
-        "* `hegemony-alpha` 0.2.0",
-        "* `hegemony-beta` 0.2.0",
+        *_TABLE_HEAD,
+        "| `hegemony-sdk` | 0.2.0 | yes |",
+        "| `hegemony-alpha` | 0.2.0 | yes |",
+        "| `hegemony-beta` | 0.2.0 | yes, for the new SDK version |",
     ]
 
 

@@ -17,7 +17,7 @@ Usage:
     python scripts/release_scope.py                    # since the last v* tag
     python scripts/release_scope.py --since v0.7.1
     python scripts/release_scope.py --github-output    # any=… and packages=… lines
-    python scripts/release_scope.py --notes 0.8.0      # the release notes' package list
+    python scripts/release_scope.py --notes 0.8.0      # the release notes' package table
 
 The default output lists one package directory per line with the commit
 subjects that release it, for a person to read.
@@ -123,23 +123,36 @@ def scope(since: str | None) -> dict[Path, list[Commit]]:
     }
 
 
-def distribution_name(package_dir: Path) -> str:
-    """The name PyPI knows the package by, from its ``pyproject.toml``."""
+def _project(package_dir: Path) -> dict:
     with (package_dir / "pyproject.toml").open("rb") as file:
-        return tomllib.load(file)["project"]["name"]
+        return tomllib.load(file)["project"]
 
 
 def notes(released: dict[Path, list[Commit]], version: str) -> str:
-    """The release notes' list of the packages this release publishes.
+    """The release notes' table of every package and its version after the release.
 
-    semantic-release appends it to the notes of the commits, so a reader of
-    the GitHub Release or CHANGELOG.md sees which packages carry the version
-    the tag names and that the others keep theirs.
+    semantic-release appends it to the notes of the commits. The release tag
+    names a snapshot of the whole repository, which the platform pins; each
+    package keeps its own version, the tag of the release that last published
+    it. The table shows both: a released package gets ``version``, any other
+    keeps the version its ``pyproject.toml`` holds, and the last column marks
+    what this release publishes.
     """
-    lines = ["### Packages in this release", ""]
-    lines += [f"* `{distribution_name(package_dir)}` {version}" for package_dir in released]
-    if len(released) < len(PACKAGE_DIRS):
-        lines += ["", "The other packages keep the version of their last release."]
+    lines = [
+        "### Package versions at this tag",
+        "",
+        "| Package | Version | Published by this release |",
+        "| --- | --- | --- |",
+    ]
+    for package_dir in PACKAGE_DIRS:
+        project = _project(package_dir)
+        if package_dir not in released:
+            mark, package_version = "", project["version"]
+        elif released[package_dir]:
+            mark, package_version = "yes", version
+        else:
+            mark, package_version = "yes, for the new SDK version", version
+        lines.append(f"| `{project['name']}` | {package_version} | {mark} |")
     return "\n".join(lines)
 
 
@@ -154,7 +167,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--notes",
         metavar="VERSION",
-        help="Print the release notes' list of the packages released as VERSION",
+        help="Print the release notes' table of every package, the released ones at VERSION",
     )
     args = parser.parse_args(argv)
     since = args.since or last_tag()
