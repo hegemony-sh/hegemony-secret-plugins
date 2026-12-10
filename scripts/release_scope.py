@@ -109,19 +109,25 @@ def releasable_commits(since: str | None, package_dir: Path) -> list[Commit]:
         fields = entry.strip().split("\x1f", 2)
         if len(fields) == 3:
             entries.append((fields[0], fields[1], fields[2].strip()))
+    headers = {full_sha: message.split("\n", 1)[0] for full_sha, _, message in entries}
     dropped: set[str] = set()
-    # Newest first, as semantic-release reads them: a revert already cancelled
-    # by a later revert of it cancels nothing, so a reverted revert restores
-    # the original commit.
+    # Newest first, as semantic-release reads them. A revert cancels the commit
+    # whose full hash and header it names, once: a revert already cancelled by a
+    # later revert of it cancels nothing, so a reverted revert restores the
+    # original commit, and an edited revert message cancels nothing.
     for full_sha, _, message in entries:
         if full_sha in dropped:
             continue
         revert = _REVERT.match(message)
-        reverted = revert and revert.group(2)
-        if reverted:
-            for other_sha, _, _ in entries:
-                if other_sha != full_sha and other_sha.startswith(reverted):
-                    dropped |= {full_sha, other_sha}
+        if revert is None:
+            continue
+        reverted = revert.group(2)
+        if (
+            reverted != full_sha
+            and reverted not in dropped
+            and headers.get(reverted) == revert.group(1).strip()
+        ):
+            dropped |= {full_sha, reverted}
     return [
         Commit(sha, message)
         for full_sha, sha, message in entries

@@ -43,15 +43,20 @@ _TRAILER = re.compile(r"^[A-Za-z]+(?:-[A-Za-z]+)+:\s")
 
 
 def _breaking_note(message: str) -> str:
-    """The description of a ``BREAKING CHANGE:`` footer, on one line ("" without one)."""
+    """The description of a ``BREAKING CHANGE:`` footer, on one line ("" without one).
+
+    It ends at a trailer such as ``Signed-off-by:``.
+    """
     footer = _FOOTER.search(message)
     if footer is None:
         return ""
     words = []
+    # The text may start on the next line and run over several paragraphs.
     for line in message[footer.end() :].splitlines():
-        if not line.strip() or _TRAILER.match(line):
+        if _TRAILER.match(line):
             break
-        words.append(line.strip())
+        if line.strip():
+            words.append(line.strip())
     return " ".join(words)
 
 
