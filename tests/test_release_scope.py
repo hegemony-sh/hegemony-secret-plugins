@@ -153,6 +153,16 @@ def _revert_last(root: Path) -> None:
     _git(root, "revert", "--no-edit", "HEAD")
 
 
+def _revert_the_revert(root: Path) -> None:
+    """Revert HEAD with the message git before 2.43 wrote ("Reapply" since)."""
+    head = subprocess.run(
+        ["git", "rev-parse", "HEAD"], cwd=root, check=True, capture_output=True, text=True
+    ).stdout.strip()
+    _git(root, "revert", "--no-commit", "HEAD")
+    subject = 'Revert "Revert "feat(alpha): add""'
+    _git(root, "commit", "-m", f"{subject}\n\nThis reverts commit {head}.")
+
+
 def test_a_commit_reverted_in_the_same_release_releases_nothing(repo):
     _commit(repo, "plugins/alpha/src.py", "feat(alpha): add")
     _revert_last(repo)
@@ -165,6 +175,15 @@ def test_a_revert_of_an_earlier_release_still_releases(repo):
     _git(repo, "tag", "v0.1.0")
     _revert_last(repo)
     assert _names(repo, release_scope.scope("v0.1.0")) == ["plugins/alpha"]
+
+
+def test_a_reverted_revert_restores_the_commit(repo):
+    _commit(repo, "plugins/alpha/src.py", "feat(alpha): add")
+    _revert_last(repo)
+    _revert_the_revert(repo)
+    released = release_scope.scope("v0.1.0")
+    assert _names(repo, released) == ["plugins/alpha"]
+    assert [c.subject for c in released[repo / "plugins/alpha"]] == ["feat(alpha): add"]
 
 
 def test_the_first_release_releases_everything(repo):

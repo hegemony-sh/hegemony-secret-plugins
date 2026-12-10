@@ -110,7 +110,12 @@ def releasable_commits(since: str | None, package_dir: Path) -> list[Commit]:
         if len(fields) == 3:
             entries.append((fields[0], fields[1], fields[2].strip()))
     dropped: set[str] = set()
+    # Newest first, as semantic-release reads them: a revert already cancelled
+    # by a later revert of it cancels nothing, so a reverted revert restores
+    # the original commit.
     for full_sha, _, message in entries:
+        if full_sha in dropped:
+            continue
         revert = _REVERT.match(message)
         reverted = revert and revert.group(2)
         if reverted:
