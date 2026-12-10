@@ -49,6 +49,9 @@ RUN_PREFIX = "hegemony-it-"
 # A cloud run's folder is named RUN_PREFIX + start time + random part. One older
 # than this is a run that died before its cleanup; a younger one may still run.
 STALE_AFTER_SECONDS = 6 * 3600
+# Seconds the cleanup waits after each HTTP 429 the client gave up on, about two
+# minutes in all, before it tries once more and lets the error through.
+CLEANUP_RATE_LIMIT_WAITS = (5, 10, 15, 20, 30, 40)
 
 pytestmark = [
     pytest.mark.integration,
@@ -230,12 +233,31 @@ def _is_stale_run(name: str) -> bool:
     return not started.isdigit() or time.time() - int(started) > STALE_AFTER_SECONDS
 
 
+def _patiently(call: Callable[[], Any]) -> Any:
+    """Run ``call``, waiting out Infisical Cloud's rate limit longer than the client does.
+
+    The cleanup lists and deletes many secrets in a burst; the free cloud plan answers
+    that with HTTP 429 after the client's own few retries. A test has passed by then,
+    so the cleanup waits rather than fail the run.
+    """
+    from hegemony_secret_infisical import InfisicalError
+
+    for wait in CLEANUP_RATE_LIMIT_WAITS:
+        try:
+            return call()
+        except InfisicalError as exc:
+            if exc.status != 429:
+                raise
+            time.sleep(wait)
+    return call()
+
+
 def _delete_tree(backend: Any, root: str, keep: Callable[[str], bool]) -> None:
     """Delete every secret under ``root``, except below top folders ``keep`` accepts."""
     pending = [root]
     while pending:
         path = pending.pop()
-        for entry in backend.list(path):
+        for entry in _patiently(lambda path=path: backend.list(path)):
             name = entry.rstrip("/")
             if path == root and keep(name):
                 continue
@@ -243,7 +265,7 @@ def _delete_tree(backend: Any, root: str, keep: Callable[[str], bool]) -> None:
             if entry.endswith("/"):
                 pending.append(child)
             else:
-                backend.delete(child)
+                _patiently(lambda child=child: backend.delete(child))
 
 
 @pytest.fixture(scope="module")
