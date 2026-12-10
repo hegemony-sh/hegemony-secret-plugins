@@ -125,9 +125,12 @@ Rules:
   person made in Doppler, under the prefix. It returns `None` when the config
   has no secret with that name. A value Doppler hides from the token (restricted
   visibility) is an error.
-- **write** creates the secret, or replaces its value. The change names the
+- **write** creates the secret, or replaces its value. A replacement names the
   value it expects to replace (`originalValue`), so Doppler refuses it when
-  someone changed the secret since the plugin read it. A value the token may not
+  someone changed the secret since the plugin read it. Doppler's API has no
+  conditional create, so a new secret is created only after a read finds the
+  name free; a secret someone makes with that name in the moment between is
+  overwritten. A value the token may not
   read is an error. It refuses to overwrite a
   secret whose value is not a JSON object of text: a person made it, and
   something else may expect that plain value. Writing the same mapping again
@@ -142,7 +145,8 @@ Rules:
   config. It cannot check write access without writing.
 
 Within one backend instance, writes and deletes run one at a time; across
-instances and processes, the conditional changes above keep them safe.
+instances and processes, the conditional changes above keep replacements and
+deletes safe.
 
 ## Multi-tenant (organization) path layout
 

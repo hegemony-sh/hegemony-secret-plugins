@@ -118,6 +118,15 @@ class FakeDoppler:
         if self.read_only:
             return self._error(403, "This token does not have write access")
         if request.method == "POST" and path == "/v3/configs/config/secrets":
+            if ("secrets" in payload) == ("change_requests" in payload):
+                return self._error(400, "Specify either secrets or change_requests")
+            if "secrets" in payload:
+                return self._change(
+                    [
+                        {"name": name, "originalName": name, "value": value, "plain": True}
+                        for name, value in payload["secrets"].items()
+                    ]
+                )
             return self._change(payload["change_requests"])
         if request.method == "DELETE" and path == "/v3/configs/config/secret":
             name = body["name"][0]
@@ -137,7 +146,11 @@ class FakeDoppler:
             if not _CLASSIC.fullmatch(name):
                 return self._error(400, f"Invalid secret name {name}")
             original = change.get("originalName")
-            if original is not None and (
+            # The real API refuses a change request without originalName as text
+            # (null or left out included), whatever its documentation says.
+            if not isinstance(original, str):
+                return self._error(400, "OriginalName must be a string")
+            if not change.get("plain") and (
                 original not in self.secrets
                 or ("originalValue" in change and self.secrets[original] != change["originalValue"])
             ):
@@ -445,6 +458,16 @@ def test_an_update_names_the_value_it_replaces(backend: DopplerBackend, fake: Fa
         "originalName": "HEGEMONY__A",
         "originalValue": '{"k":"1"}',
     }
+
+
+def test_a_new_secret_is_created_in_the_plain_form(backend: DopplerBackend, fake: FakeDoppler):
+    """Doppler refuses a change request whose originalName is not text."""
+    backend.write("a", {"k": "1"})
+
+    body = json.loads(fake.requests[-1].content)
+    assert "change_requests" not in body
+    assert body["secrets"] == {"HEGEMONY__A": '{"k":"1"}'}
+    assert backend.read("a") == {"k": "1"}
 
 
 def test_an_unchanged_write_sends_nothing(backend: DopplerBackend, fake: FakeDoppler):
