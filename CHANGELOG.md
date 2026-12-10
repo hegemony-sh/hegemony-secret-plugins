@@ -1,3 +1,30 @@
+## [0.9.0](https://github.com/hegemony-sh/hegemony-secret-plugins/compare/v0.8.0...v0.9.0) (2026-12-10)
+
+### Features
+
+* **doppler:** add a Doppler secret backend ([e8fb3d3](https://github.com/hegemony-sh/hegemony-secret-plugins/commit/e8fb3d3e05d19930e6d6657822019d5490cfcacf))
+
+### Bug Fixes
+
+* **doppler:** confirm a failed delete, refuse values the token cannot read ([b161c40](https://github.com/hegemony-sh/hegemony-secret-plugins/commit/b161c40b770440d83019953793a9bfd6a6a12ddd))
+* **doppler:** create a new secret in the plain form Doppler accepts ([48d98f6](https://github.com/hegemony-sh/hegemony-secret-plugins/commit/48d98f6b406c14b2efdb7ddcf80220e6f63f038c))
+* **doppler:** delete only the value read, accept body-less successes ([58ffce5](https://github.com/hegemony-sh/hegemony-secret-plugins/commit/58ffce584ef348e0e699b7bc845e5f478bfefafb))
+* **doppler:** mask each field in errors, never retry before Retry-After ([9559725](https://github.com/hegemony-sh/hegemony-secret-plugins/commit/9559725eeb9d3967803eb0f1c6e9602e28e2e827))
+
+
+### Package versions at this tag
+
+| Package | Version | Published by this release |
+| --- | --- | --- |
+| `hegemony-secret-sdk` | 0.7.1 |  |
+| `hegemony-secret-vault` | 0.7.1 |  |
+| `hegemony-secret-1password` | 0.7.1 |  |
+| `hegemony-secret-bitwarden` | 0.7.1 |  |
+| `hegemony-secret-bitwarden-sm` | 0.8.0 |  |
+| `hegemony-secret-conjur` | 0.7.1 |  |
+| `hegemony-secret-doppler` | 0.9.0 | yes |
+| `hegemony-secret-infisical` | 0.7.1 |  |
+
 ## [0.8.0](https://github.com/hegemony-sh/hegemony-secret-plugins/compare/v0.7.1...v0.8.0) (2026-12-09)
 
 ### Features
