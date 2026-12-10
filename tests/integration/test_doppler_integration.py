@@ -190,8 +190,8 @@ def test_a_stale_update_is_refused(backend: Any, area: str):
     backend.write(path, {"k": "1"})
     backend.write(path, {"k": "2"})
 
-    with pytest.raises(DopplerError) as caught:
-        _api(
+    def change(original: str) -> dict[str, Any]:
+        return _api(
             "POST",
             "/v3/configs/config/secrets",
             json={
@@ -200,18 +200,26 @@ def test_a_stale_update_is_refused(backend: Any, area: str):
                     {
                         "name": name,
                         "originalName": name,
-                        "originalValue": '{"k":"1"}',
+                        "originalValue": original,
                         "value": '{"k":"3"}',
                     }
                 ],
             },
         )
+
+    with pytest.raises(DopplerError) as caught:
+        change('{"k":"1"}')
     # A refusal of the request itself, not a transport, auth, rate-limit or
     # server failure that would pass the check for the wrong reason.
     status = caught.value.status
     assert status is not None and 400 <= status < 500, status
     assert status not in (401, 403, 404, 429), status
     assert backend.read(path) == {"k": "2"}
+
+    # Control: the same request naming the current value lands, so the refusal
+    # above came from the stale originalValue and not from the payload's shape.
+    change('{"k":"2"}')
+    assert backend.read(path) == {"k": "3"}
 
 
 def test_a_wrong_token_fails_the_check_without_leaking_it():
