@@ -111,7 +111,7 @@ Rules:
 - Values are kept exactly as given, leading and trailing whitespace and newlines
   included, inside the JSON.
 - Doppler reads `${NAME}` in a value as a reference to another secret. The
-  plugin writes every `$` as the JSON escape `$`, so a value such as
+  plugin writes every `$` as the JSON escape `\u0024`, so a value such as
   `${x}` stays literal, and Doppler never refuses a value for a reference.
   Reading turns it back into `$`.
 - Doppler has limits on how long a value may be and how many secrets a config
@@ -127,7 +127,8 @@ Rules:
   visibility) is an error.
 - **write** creates the secret, or replaces its value. The change names the
   value it expects to replace (`originalValue`), so Doppler refuses it when
-  someone changed the secret since the plugin read it. It refuses to overwrite a
+  someone changed the secret since the plugin read it. A value the token may not
+  read is an error. It refuses to overwrite a
   secret whose value is not a JSON object of text: a person made it, and
   something else may expect that plain value. Writing the same mapping again
   sends nothing.
@@ -140,7 +141,8 @@ Rules:
 - **test** checks that Doppler accepts the token and that the token may read the
   config. It cannot check write access without writing.
 
-Within one process, writes and deletes run one at a time.
+Within one backend instance, writes and deletes run one at a time; across
+instances and processes, the conditional changes above keep them safe.
 
 ## Multi-tenant (organization) path layout
 

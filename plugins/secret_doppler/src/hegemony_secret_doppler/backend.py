@@ -230,6 +230,19 @@ class DopplerBackend:
             raise DopplerError("Doppler returned secret names in an unexpected shape")
         return [name for name in names if isinstance(name, str)]
 
+    @staticmethod
+    def _check_owned(name: str, raw: Any, refusal: str) -> None:
+        """Refuse to change a secret whose value the token cannot read, or Hegemony did not write."""
+        if not isinstance(raw, str):
+            raise DopplerError(
+                f"Doppler secret {name} has no value the token may read (restricted visibility?)"
+            )
+        if not _mapping.is_hegemony_value(raw):
+            raise ValueError(
+                f"Doppler secret {name} holds a value Hegemony did not write; refusing to "
+                f"{refusal}."
+            )
+
     # --- SecretBackend ----------------------------------------------------------
 
     def read(self, path: str) -> dict[str, str] | None:
@@ -276,11 +289,9 @@ class DopplerBackend:
             exists, raw, _ = self._raw(name)
             change: dict[str, Any] = {"name": name, "value": value}
             if exists:
-                if not _mapping.is_hegemony_value(raw):
-                    raise ValueError(
-                        f"Doppler secret {name} holds a value Hegemony did not write; "
-                        "refusing to overwrite it. Change it in Doppler, or pick another path."
-                    )
+                self._check_owned(
+                    name, raw, "overwrite it. Change it in Doppler, or pick another path"
+                )
                 if raw == value:
                     return
                 change["originalName"] = name
@@ -315,11 +326,7 @@ class DopplerBackend:
             exists, raw, _ = self._raw(name)
             if not exists:
                 return
-            if not _mapping.is_hegemony_value(raw):
-                raise ValueError(
-                    f"Doppler secret {name} holds a value Hegemony did not write; "
-                    "refusing to delete it. Delete it in Doppler."
-                )
+            self._check_owned(name, raw, "delete it. Delete it in Doppler")
             change = {
                 "name": name,
                 "originalName": name,
@@ -335,8 +342,14 @@ class DopplerBackend:
                     what="delete a secret",
                     sent_values=_mapping.field_values(raw),
                 )
-            except DopplerNotFoundError:
-                # Someone else deleted it after the read.
+            except DopplerError as exc:
+                # Gone since the read (someone else deleted it) is success. Anything
+                # else, the config out of the token's reach included, is not.
+                exists, _, _ = self._raw(name)
+                if exists:
+                    if isinstance(exc, DopplerNotFoundError):
+                        raise self._not_found(exc) from None
+                    raise
                 logger.info("Doppler secret was already gone")
 
     # builtins.list because the method name shadows the builtin in class scope.

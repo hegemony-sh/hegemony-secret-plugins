@@ -64,6 +64,10 @@ class FakeDoppler:
         self.restricted: set[str] = set()
         self.rate_limited = 0
         self.retry_after = "2"
+        # How a delete request fails: an HTTP status, after the secret is removed
+        # by someone else first when vanish_on_delete is set.
+        self.delete_status: int | None = None
+        self.vanish_on_delete = False
         self.change_before_write: str | None = None
         self.requests: list[httpx.Request] = []
 
@@ -139,6 +143,10 @@ class FakeDoppler:
             ):
                 return self._error(400, "The secret changed since it was read")
             if change.get("shouldDelete"):
+                if self.vanish_on_delete:
+                    del self.secrets[name]
+                if self.delete_status is not None:
+                    return self._error(self.delete_status, "Could not delete the secret")
                 del self.secrets[name]
                 continue
             for reference in _REFERENCE.findall(value):
@@ -484,6 +492,40 @@ def test_a_secret_made_in_doppler_is_never_overwritten_or_deleted(
     with pytest.raises(ValueError, match="refusing to delete"):
         backend.delete("legacy")
     assert fake.secrets["HEGEMONY__LEGACY"] == "plain"
+
+
+def test_a_value_the_token_cannot_read_is_never_changed(backend: DopplerBackend, fake: FakeDoppler):
+    backend.write("hidden", {"k": "v"})
+    fake.restricted.add("HEGEMONY__HIDDEN")
+
+    with pytest.raises(DopplerError, match="restricted"):
+        backend.write("hidden", {"k": "w"})
+    with pytest.raises(DopplerError, match="restricted"):
+        backend.delete("hidden")
+    assert fake.secrets["HEGEMONY__HIDDEN"] == '{"k":"v"}'
+
+
+def test_a_failed_delete_of_a_secret_still_there_is_an_error(
+    backend: DopplerBackend, fake: FakeDoppler
+):
+    backend.write("a", {"k": "v"})
+    fake.delete_status = 404
+
+    with pytest.raises(DopplerNotFoundError, match="does not exist, or the token cannot see it"):
+        backend.delete("a")
+    assert "HEGEMONY__A" in fake.secrets
+
+
+def test_a_failed_delete_of_a_secret_already_gone_is_success(
+    backend: DopplerBackend, fake: FakeDoppler
+):
+    backend.write("a", {"k": "v"})
+    fake.delete_status = 400
+    fake.vanish_on_delete = True
+
+    backend.delete("a")
+
+    assert fake.secrets == {}
 
 
 def test_a_restricted_value_is_an_error(backend: DopplerBackend, fake: FakeDoppler):
