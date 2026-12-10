@@ -198,6 +198,14 @@ def test_an_edited_revert_message_cancels_nothing(repo):
     assert len(released[repo / "plugins/alpha"]) == 2
 
 
+def test_a_revert_of_a_subject_with_trailing_spaces_still_cancels(repo):
+    (repo / "plugins/alpha/src.py").write_text("trailing spaces\n")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "--cleanup=verbatim", "-m", "feat(alpha): add  \n\nBody.\n")
+    _revert_last(repo)
+    assert release_scope.scope("v0.1.0") == {}
+
+
 def test_the_first_release_releases_everything(repo):
     assert len(release_scope.scope(None)) == 3
 
@@ -290,6 +298,15 @@ def test_changelog_reads_a_breaking_note_that_starts_on_the_next_line():
     )
     text = package_changelog.section("0.2.0", "2026-12-10", [Commit("bbb2222", message)], None)
     assert "- bump: needs Python 3.13. Run uv sync. (bbb2222)\n" in text
+
+
+def test_changelog_keeps_trailers_and_issue_references_out_of_the_note():
+    message = (
+        "chore(deps)!: bump\n\nBREAKING CHANGE: needs Python 3.13.\n\n"
+        "Closes #34\nRefs: #12\nSigned-off-by: Test <test@example.invalid>"
+    )
+    text = package_changelog.section("0.2.0", "2026-12-10", [Commit("bbb2222", message)], None)
+    assert "- bump: needs Python 3.13. (bbb2222)\n" in text
 
 
 def test_changelog_prepends_after_the_title(tmp_path):

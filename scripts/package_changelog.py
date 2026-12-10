@@ -38,8 +38,9 @@ _SECTIONS = (
 
 
 _FOOTER = re.compile(r"^BREAKING[ -]CHANGE:[ \t]*", re.MULTILINE)
-# A git trailer such as Signed-off-by: or Co-Authored-By: ends the footer's text.
-_TRAILER = re.compile(r"^[A-Za-z]+(?:-[A-Za-z]+)+:\s")
+# A git trailer (Signed-off-by:, Refs:) or an issue reference (Closes #12)
+# ends the footer's text.
+_TRAILER = re.compile(r"^[A-Za-z][A-Za-z0-9-]*(?::\s| #\d)")
 
 
 def _breaking_note(message: str) -> str:
@@ -53,7 +54,7 @@ def _breaking_note(message: str) -> str:
     words = []
     # The text may start on the next line and run over several paragraphs.
     for line in message[footer.end() :].splitlines():
-        if _TRAILER.match(line):
+        if words and _TRAILER.match(line):
             break
         if line.strip():
             words.append(line.strip())
