@@ -83,7 +83,7 @@ def _raw_set(name: str, value: str) -> None:
     _api(
         "POST",
         "/v3/configs/config/secrets",
-        json={**_scope(), "change_requests": [{"name": name, "value": value}]},
+        json={**_scope(), "secrets": {name: value}},
         sent_values=[value],
     )
 

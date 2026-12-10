@@ -275,8 +275,9 @@ class DopplerBackend:
         """Create or replace the secret at ``path`` with ``data``.
 
         Replace, not merge: the host removes a key by writing the reduced mapping.
-        The change names the value it replaces, so Doppler refuses it when someone
-        changed the secret in between.
+        A change to an existing secret names the value it replaces, so Doppler
+        refuses it when someone changed the secret in between. Creating a secret
+        cannot name one: the read just before checks the name is free.
 
         Raises:
             ValueError: If ``path`` is malformed, or the secret there holds a value
@@ -287,22 +288,31 @@ class DopplerBackend:
         value = _mapping.encode_value(data)
         with self._lock:
             exists, raw, _ = self._raw(name)
-            change: dict[str, Any] = {"name": name, "value": value}
             if exists:
                 self._check_owned(
                     name, raw, "overwrite it. Change it in Doppler, or pick another path"
                 )
                 if raw == value:
                     return
-                change["originalName"] = name
-                change["originalValue"] = raw
+                change = {
+                    "name": name,
+                    "originalName": name,
+                    "value": value,
+                    "originalValue": raw,
+                }
+                body: dict[str, Any] = {"change_requests": [change]}
+            else:
+                # Doppler takes a change request only for a secret that exists: it
+                # wants originalName as text, and the name a new secret does not
+                # have yet is no original. A new secret goes in the plain form.
+                body = {"secrets": {name: value}}
             # Mask in errors the values as sent and each field on its own.
             sent = [value, *_mapping.field_values(data), *_mapping.field_values(raw)]
             try:
                 self._client.request(
                     "POST",
                     _SECRETS_PATH,
-                    json={**self._scope(), "change_requests": [change]},
+                    json={**self._scope(), **body},
                     what="change secrets",
                     sent_values=sent,
                 )
