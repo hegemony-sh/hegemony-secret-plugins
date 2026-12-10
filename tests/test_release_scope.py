@@ -138,6 +138,66 @@ def test_an_sdk_release_releases_every_plugin(repo):
     assert released[repo / "plugins" / "beta"] == []
 
 
+def test_a_branch_commit_hidden_by_history_simplification_is_found(repo):
+    # The branch's feat and an identical chore on main: the merge's tree
+    # matches its first parent, which plain path-limited git log simplifies away.
+    _git(repo, "checkout", "-q", "-b", "topic")
+    _commit(repo, "plugins/alpha/src.py", "feat(alpha): add")
+    _git(repo, "checkout", "-q", "-")
+    _commit(repo, "plugins/alpha/src.py", "chore: sync tree")
+    _git(repo, "merge", "-q", "--no-ff", "-m", "Merge branch topic", "topic")
+    assert _names(repo, release_scope.scope("v0.1.0")) == ["plugins/alpha"]
+
+
+def _revert_last(root: Path) -> None:
+    _git(root, "revert", "--no-edit", "HEAD")
+
+
+def _revert_the_revert(root: Path) -> None:
+    """Revert HEAD with the message git before 2.43 wrote ("Reapply" since)."""
+    head = subprocess.run(
+        ["git", "rev-parse", "HEAD"], cwd=root, check=True, capture_output=True, text=True
+    ).stdout.strip()
+    _git(root, "revert", "--no-commit", "HEAD")
+    subject = 'Revert "Revert "feat(alpha): add""'
+    _git(root, "commit", "-m", f"{subject}\n\nThis reverts commit {head}.")
+
+
+def test_a_commit_reverted_in_the_same_release_releases_nothing(repo):
+    _commit(repo, "plugins/alpha/src.py", "feat(alpha): add")
+    _revert_last(repo)
+    assert release_scope.scope("v0.1.0") == {}
+
+
+def test_a_revert_of_an_earlier_release_still_releases(repo):
+    _git(repo, "tag", "-d", "v0.1.0")
+    _commit(repo, "plugins/alpha/src.py", "feat(alpha): add")
+    _git(repo, "tag", "v0.1.0")
+    _revert_last(repo)
+    assert _names(repo, release_scope.scope("v0.1.0")) == ["plugins/alpha"]
+
+
+def test_a_reverted_revert_restores_the_commit(repo):
+    _commit(repo, "plugins/alpha/src.py", "feat(alpha): add")
+    _revert_last(repo)
+    _revert_the_revert(repo)
+    released = release_scope.scope("v0.1.0")
+    assert _names(repo, released) == ["plugins/alpha"]
+    assert [c.subject for c in released[repo / "plugins/alpha"]] == ["feat(alpha): add"]
+
+
+def test_an_edited_revert_message_cancels_nothing(repo):
+    _commit(repo, "plugins/alpha/src.py", "feat(alpha): add")
+    head = subprocess.run(
+        ["git", "rev-parse", "HEAD"], cwd=repo, check=True, capture_output=True, text=True
+    ).stdout.strip()
+    _git(repo, "revert", "--no-commit", "HEAD")
+    _git(repo, "commit", "-m", f"revert: disable it\n\nThis reverts commit {head}.")
+    released = release_scope.scope("v0.1.0")
+    assert _names(repo, released) == ["plugins/alpha"]
+    assert len(released[repo / "plugins/alpha"]) == 2
+
+
 def test_the_first_release_releases_everything(repo):
     assert len(release_scope.scope(None)) == 3
 
@@ -206,6 +266,30 @@ def test_changelog_section_groups_commits():
 def test_changelog_names_the_sdk_for_a_dependency_only_release():
     text = package_changelog.section("0.2.0", "2026-01-02", [], sdk_version="0.2.0")
     assert "### Dependencies\n\n- hegemony-secret-sdk 0.2.0" in text
+
+
+def test_changelog_keeps_a_fix_that_only_mentions_the_breaking_token_a_fix():
+    commits = [Commit("aaa1111", "fix: handle the literal BREAKING CHANGE: token")]
+    text = package_changelog.section("0.2.0", "2026-12-10", commits, None)
+    assert "### Bug fixes" in text and "### Breaking changes" not in text
+
+
+def test_changelog_gives_the_breaking_footer_note():
+    message = (
+        "chore(deps)!: bump\n\nBody.\n\nBREAKING CHANGE: needs\nPython 3.13\n"
+        "Signed-off-by: Test <test@example.invalid>"
+    )
+    text = package_changelog.section("0.2.0", "2026-12-10", [Commit("bbb2222", message)], None)
+    assert "### Breaking changes\n\n- bump: needs Python 3.13 (bbb2222)\n" in text
+
+
+def test_changelog_reads_a_breaking_note_that_starts_on_the_next_line():
+    message = (
+        "chore(deps)!: bump\n\nBREAKING CHANGE:\nneeds Python 3.13.\n\nRun uv sync.\n\n"
+        "Signed-off-by: Test <test@example.invalid>"
+    )
+    text = package_changelog.section("0.2.0", "2026-12-10", [Commit("bbb2222", message)], None)
+    assert "- bump: needs Python 3.13. Run uv sync. (bbb2222)\n" in text
 
 
 def test_changelog_prepends_after_the_title(tmp_path):

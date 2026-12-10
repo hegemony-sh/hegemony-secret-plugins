@@ -23,7 +23,7 @@ import tomllib
 from pathlib import Path
 
 from package_paths import ROOT
-from release_scope import SDK_DIR, Commit, scope
+from release_scope import SDK_DIR, Commit, is_breaking, scope
 
 HEADER = "# Changelog\n"
 
@@ -37,14 +37,37 @@ _SECTIONS = (
 )
 
 
+_FOOTER = re.compile(r"^BREAKING[ -]CHANGE:[ \t]*", re.MULTILINE)
+# A git trailer such as Signed-off-by: or Co-Authored-By: ends the footer's text.
+_TRAILER = re.compile(r"^[A-Za-z]+(?:-[A-Za-z]+)+:\s")
+
+
+def _breaking_note(message: str) -> str:
+    """The description of a ``BREAKING CHANGE:`` footer, on one line ("" without one).
+
+    It ends at a trailer such as ``Signed-off-by:``.
+    """
+    footer = _FOOTER.search(message)
+    if footer is None:
+        return ""
+    words = []
+    # The text may start on the next line and run over several paragraphs.
+    for line in message[footer.end() :].splitlines():
+        if _TRAILER.match(line):
+            break
+        if line.strip():
+            words.append(line.strip())
+    return " ".join(words)
+
+
 def _section_of(commit: Commit) -> tuple[str, str]:
     """(section key, entry text) of a releasable commit."""
     match = _TYPE.match(commit.subject)
-    breaking = "BREAKING CHANGE:" in commit.message or "BREAKING-CHANGE:" in commit.message
     if match is None:  # a plain git revert: Revert "..."
         return ("revert", commit.subject)
-    if match["bang"] or breaking:
-        return ("breaking", match["text"])
+    if is_breaking(commit.message):
+        note = _breaking_note(commit.message)
+        return ("breaking", f"{match['text']}: {note}" if note else match["text"])
     return (match["type"], match["text"])
 
 
