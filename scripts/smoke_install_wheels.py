@@ -24,10 +24,19 @@ EXPECTED_MODULES = (
     "hegemony_secret_bitwarden",
     "hegemony_secret_bitwarden_sm",
     "hegemony_secret_conjur",
+    "hegemony_secret_doppler",
     "hegemony_secret_infisical",
 )
 
-EXPECTED_ENTRY_POINTS = {"vault", "onepassword", "bitwarden", "bitwarden_sm", "conjur", "infisical"}
+EXPECTED_ENTRY_POINTS = {
+    "vault",
+    "onepassword",
+    "bitwarden",
+    "bitwarden_sm",
+    "conjur",
+    "doppler",
+    "infisical",
+}
 
 
 def expected_licenses() -> dict[str, str]:

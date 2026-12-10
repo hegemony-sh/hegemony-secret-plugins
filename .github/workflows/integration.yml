@@ -10,7 +10,8 @@ name: Integration
 # scripts/run_integration.py starts on loopback: those jobs need no secret, and
 # a fork's pull request runs them like any other. A job takes a few minutes
 # at most. Cloud services (1Password, Bitwarden, Bitwarden Secrets Manager,
-# Infisical Cloud) are tested against a real test account, nightly, from `main` only.
+# Doppler, Infisical Cloud) are tested against a real test account, nightly, from
+# `main` only.
 #
 # The pinned versions run on every push to `main`, nightly and by hand. A pull
 # request runs only the backends it can affect (scripts/integration_scope.py):
@@ -711,3 +712,54 @@ jobs:
         env:
           HEGEMONY_IT_BWS_ACCESS_TOKEN: ${{ secrets.BWS_ACCESS_TOKEN }}
         run: uv run pytest tests/integration/test_bitwarden_sm_integration.py -v --tb=short
+
+  # Doppler has no server to run here: api.doppler.com, with a Read/Write service
+  # token for one config of a project that holds only test data (the free
+  # Developer plan is enough).
+  doppler-cloud:
+    name: Doppler (cloud)
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: integration-saas
+    concurrency:
+      # One run at a time: the tests clear leftover secrets of earlier runs.
+      group: integration-doppler-cloud
+      cancel-in-progress: false
+    steps:
+      - name: Check the token is configured
+        id: configured
+        env:
+          HEGEMONY_IT_DOPPLER_TOKEN: ${{ secrets.DOPPLER_TOKEN }}
+        run: |
+          if [ -z "$HEGEMONY_IT_DOPPLER_TOKEN" ]; then
+            echo "::notice::Doppler tests skipped: set the DOPPLER_TOKEN secret in the integration-saas environment"
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "ready=true" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
+        with:
+          version: "0.13.9"
+
+      - name: Install dependencies
+        run: uv sync --frozen --all-packages
+
+      - name: Run integration tests
+        if: steps.configured.outputs.ready == 'true'
+        env:
+          HEGEMONY_IT_DOPPLER_TOKEN: ${{ secrets.DOPPLER_TOKEN }}
+        run: uv run pytest tests/integration/test_doppler_integration.py -v --tb=short
