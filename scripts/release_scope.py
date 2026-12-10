@@ -61,15 +61,17 @@ _REVERT = re.compile(
 )
 
 
+def is_breaking(message: str) -> bool:
+    """Whether a commit message marks a breaking change: ``!`` before the colon,
+    or a ``BREAKING CHANGE:`` footer at the start of a line."""
+    header = message.split("\n", 1)[0]
+    return bool(_BREAKING_HEADER.match(header) or _BREAKING_FOOTER.search(message))
+
+
 def is_releasable(message: str) -> bool:
     """Whether a commit message releases under the repository's release rules."""
     header = message.split("\n", 1)[0]
-    return bool(
-        _RELEASABLE_HEADER.match(header)
-        or _BREAKING_HEADER.match(header)
-        or _REVERT.match(message)
-        or _BREAKING_FOOTER.search(message)
-    )
+    return bool(_RELEASABLE_HEADER.match(header) or _REVERT.match(message) or is_breaking(message))
 
 
 def _git(*args: str) -> str:
@@ -90,16 +92,36 @@ def last_tag() -> str | None:
 
 
 def releasable_commits(since: str | None, package_dir: Path) -> list[Commit]:
-    """Releasable non-merge commits since ``since`` touching ``package_dir``, newest first."""
+    """Releasable non-merge commits since ``since`` touching ``package_dir``, newest first.
+
+    ``--full-history`` keeps a branch's commit that git's history
+    simplification would hide behind a merge whose tree matches its first
+    parent. A commit reverted within the range is dropped with its revert,
+    as semantic-release's commit analyzer drops the pair.
+    """
     revisions = f"{since}..HEAD" if since else "HEAD"
     path = package_dir.relative_to(ROOT).as_posix()
-    log = _git("log", "--no-merges", "--format=%h%x1f%B%x1e", revisions, "--", path)
-    commits = []
+    log = _git(
+        "log", "--no-merges", "--full-history", "--format=%H%x1f%h%x1f%B%x1e", revisions, "--", path
+    )
+    entries = []
     for entry in log.split("\x1e"):
-        sha, _, message = entry.strip().partition("\x1f")
-        if sha and is_releasable(message.strip()):
-            commits.append(Commit(sha, message.strip()))
-    return commits
+        fields = entry.strip().split("\x1f", 2)
+        if len(fields) == 3:
+            entries.append((fields[0], fields[1], fields[2].strip()))
+    dropped: set[str] = set()
+    for full_sha, _, message in entries:
+        revert = _REVERT.match(message)
+        reverted = revert and revert.group(2)
+        if reverted:
+            for other_sha, _, _ in entries:
+                if other_sha != full_sha and other_sha.startswith(reverted):
+                    dropped |= {full_sha, other_sha}
+    return [
+        Commit(sha, message)
+        for full_sha, sha, message in entries
+        if full_sha not in dropped and is_releasable(message)
+    ]
 
 
 def scope(since: str | None) -> dict[Path, list[Commit]]:

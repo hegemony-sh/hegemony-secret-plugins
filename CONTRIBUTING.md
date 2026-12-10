@@ -335,14 +335,16 @@ fails fast with a clear message when the key is empty.
 |---|---|
 | `fix`, `perf`, a revert with its `This reverts commit <sha>.` line | patch |
 | `feat` | minor |
-| breaking change (`feat!:`, `fix!:` or a `BREAKING CHANGE:` footer) | **minor, while the major is 0** |
+| breaking change (any type with `!`, such as `feat!:` or `refactor!:`, or a `BREAKING CHANGE:` footer) | **minor, while the major is 0** |
 | `chore`, `docs`, `ci`, `test`, `refactor`, `build`, `style` | none |
 
 The 0.x rule is the `"breaking": true` entry in `.releaserc.json`'s
 `releaseRules`; once the packages reach 1.0, change its `release` to
-`major`. Deleting it is not enough: the rules are tried in order and the
-first match wins, so a breaking `feat` would still match the `feat` rule and
-release a minor.
+`major`. Deleting it is not enough: the analyzer applies every matching
+rule and keeps the largest, so a breaking `feat` would still release a minor
+through the `feat` rule. The list has no `"release": false` rules, because a
+matching one overrides all the others: a breaking `refactor!:` would release
+nothing.
 
 Releases are immutable. The pipeline refuses to run when a GitHub Release for
 the next tag already exists and never replaces published assets: fix forward
