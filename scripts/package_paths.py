@@ -16,6 +16,7 @@ PACKAGE_DIRS = (
     ROOT / "plugins" / "secret_bitwarden",
     ROOT / "plugins" / "secret_bitwarden_sm",
     ROOT / "plugins" / "secret_conjur",
+    ROOT / "plugins" / "secret_doppler",
     ROOT / "plugins" / "secret_infisical",
 )
 

@@ -10,9 +10,9 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 This repository holds the Hegemony secret-backend SDK and plugins
 (`hegemony-secret-sdk`, `hegemony-secret-vault`, `hegemony-secret-1password`,
 `hegemony-secret-bitwarden`, `hegemony-secret-bitwarden-sm`, `hegemony-secret-conjur`,
-`hegemony-secret-infisical`). They handle the credentials Hegemony uses to reach
-HashiCorp Vault, OpenBao, 1Password, Bitwarden (Password Manager and Secrets
-Manager), CyberArk Conjur and Infisical, so
+`hegemony-secret-doppler`, `hegemony-secret-infisical`). They handle the
+credentials Hegemony uses to reach HashiCorp Vault, OpenBao, 1Password, Bitwarden
+(Password Manager and Secrets Manager), CyberArk Conjur, Doppler and Infisical, so
 a vulnerability here can expose secrets.
 
 Security reports are handled privately. Please do not open a public GitHub issue
@@ -35,8 +35,8 @@ Please include as much detail as you can safely share:
 
 - Affected package (`hegemony-secret-sdk`, `hegemony-secret-vault`,
   `hegemony-secret-1password`, `hegemony-secret-bitwarden`,
-  `hegemony-secret-bitwarden-sm`, `hegemony-secret-conjur` or
-  `hegemony-secret-infisical`) and version.
+  `hegemony-secret-bitwarden-sm`, `hegemony-secret-conjur`,
+  `hegemony-secret-doppler` or `hegemony-secret-infisical`) and version.
 - Backend type and the relevant configuration, with every credential removed.
 - Impact and attack scenario.
 - Reproduction steps or proof-of-concept details.
@@ -60,6 +60,9 @@ keys, master passwords, client secrets, private keys or customer data. Use place
   message or a file outside its private directory. Secret *values* do reach
   `bws`'s command line, because `bws` takes them nowhere else; the plugin's
   README explains what that exposes.
+- The names `hegemony-secret-doppler` gives secrets, for example a path that
+  reaches a secret outside its name prefix, or one that changes or deletes a
+  secret a person made.
 - The policy `hegemony-secret-conjur` loads into Conjur, for example a secret
   path or key that declares or deletes a record outside the configured policy
   branch.
@@ -70,7 +73,7 @@ keys, master passwords, client secrets, private keys or customer data. Use place
 Vulnerabilities in the Hegemony platform itself belong to the platform's
 [security policy](https://github.com/hegemony-sh/hegemony/blob/HEAD/SECURITY.md).
 Vulnerabilities in HashiCorp Vault, OpenBao, 1Password, Bitwarden, Vaultwarden,
-CyberArk Conjur, Infisical or in the client software these packages use (`hvac`,
+CyberArk Conjur, Doppler, Infisical or in the client software these packages use (`hvac`,
 `onepasswordconnectsdk`, `onepassword-sdk`, the Bitwarden CLI, the Bitwarden
 Secrets Manager CLI, `httpx`)
 should be reported to their own projects; tell us as well if the way these

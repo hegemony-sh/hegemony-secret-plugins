@@ -61,10 +61,11 @@ Licensing questions: [contact@hegemony.sh](mailto:contact@hegemony.sh).
 
 You need Python 3.11 or newer (CI runs 3.14, the version the Hegemony images run) and [uv](https://docs.astral.sh/uv/);
 [Task](https://taskfile.dev/) is optional. You do not need a checkout of the
-Hegemony platform, and no Vault, OpenBao, 1Password, Bitwarden, Conjur or
-Infisical server, nor the Bitwarden CLIs: the unit tests mock the clients, and
-stand in small fakes for `bw`, for `bws` (`tests/fake_bws.py`, which the shared
-contract suite also runs against) and for Infisical's API.
+Hegemony platform, and no Vault, OpenBao, 1Password, Bitwarden, Conjur,
+Doppler or Infisical server, nor the Bitwarden CLIs: the unit tests mock the
+clients, and stand in small fakes for `bw`, for `bws` (`tests/fake_bws.py`,
+which the shared contract suite also runs against), for Doppler's API (which it
+runs against too) and for Infisical's API.
 
 ```bash
 git clone https://github.com/hegemony-sh/hegemony-secret-plugins.git
@@ -239,6 +240,18 @@ HEGEMONY_IT_BWS_ACCESS_TOKEN=... HEGEMONY_IT_BWS_PROJECT_ID=... \
   task test:integration:bitwarden-sm-cloud
 ```
 
+The Doppler tests run against api.doppler.com only: Doppler has no server to
+run locally. They use a project that holds only test data, on any plan (the
+free Developer plan is enough), and a *Read/Write* service token for one of its
+configs; they write only secrets named under `HEGEMONY_IT` and clear what runs
+that died left there. CI keeps the token in the `integration-saas` environment
+as the `DOPPLER_TOKEN` secret; the nightly job skips with a notice until it is
+set. To run them yourself:
+
+```bash
+HEGEMONY_IT_DOPPLER_TOKEN=... task test:integration:doppler-cloud
+```
+
 ## Commits and pull requests
 
 Use [Conventional Commits](https://www.conventionalcommits.org/) for every
@@ -276,8 +289,8 @@ server.
   Docker-style service names such as `vault` and `openbao`, and the private
   ranges of RFC 1918 for addresses.
 - Use made-up people and organizations (`alice`, `acme`), never real ones.
-- Never paste output captured from a real Vault, OpenBao, 1Password, Bitwarden
-  Conjur or Infisical server, or from the Bitwarden CLIs (`bw`, `bws`).
+- Never paste output captured from a real Vault, OpenBao, 1Password, Bitwarden,
+  Conjur, Doppler or Infisical server, or from the Bitwarden CLIs (`bw`, `bws`).
   Write the smallest response the test needs by hand.
 
 If a scanner reports a fixture, change the fixture; do not suppress the finding
@@ -405,7 +418,7 @@ request that bumps the pinned SHA.
 
 ## Fuzzing
 
-Atheris targets in `fuzz/` exercise Vault Transit keys and timeout configuration, Vault secret paths (the request URL must stay under `path_prefix` and the KV mount), 1Password reference paths and lookup errors, Bitwarden collection paths, server addresses and Bitwarden CLI output, Bitwarden Secrets Manager keys, values, config and `bws` error output, Conjur secret paths and keys, the policy text built from them, server addresses and variable listings, and Infisical folder-name encoding, secret names, value wrapping, site addresses and error bodies.
+Atheris targets in `fuzz/` exercise Vault Transit keys and timeout configuration, Vault secret paths (the request URL must stay under `path_prefix` and the KV mount), 1Password reference paths and lookup errors, Bitwarden collection paths, server addresses and Bitwarden CLI output, Bitwarden Secrets Manager keys, values, config and `bws` error output, Conjur secret paths and keys, the policy text built from them, server addresses and variable listings, Doppler secret names, values, config and error bodies, and Infisical folder-name encoding, secret names, value wrapping, site addresses and error bodies.
 Each target combines malformed raw inputs with generated valid cases and
 checks semantic properties. Targets use only synthetic data and perform no
 network requests, secret lookups or notification delivery.

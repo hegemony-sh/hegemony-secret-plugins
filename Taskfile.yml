@@ -122,6 +122,15 @@ tasks:
     cmds:
       - uv run pytest tests/integration/test_bitwarden_sm_integration.py -v --tb=short
 
+  test:integration:doppler-cloud:
+    desc: "Run the Doppler plugin against api.doppler.com with a test config's service token. Needs HEGEMONY_IT_DOPPLER_TOKEN (HEGEMONY_IT_DOPPLER_PROJECT and HEGEMONY_IT_DOPPLER_CONFIG only for a token that is not a service token)"
+    # Without it pytest skips every test, and the task would look green.
+    preconditions:
+      - sh: test -n "$HEGEMONY_IT_DOPPLER_TOKEN"
+        msg: Set HEGEMONY_IT_DOPPLER_TOKEN for the test config (see tests/integration/test_doppler_integration.py)
+    cmds:
+      - uv run pytest tests/integration/test_doppler_integration.py -v --tb=short
+
   test:integration:onepassword:
     desc: "Run the 1Password plugin against a real test vault. Needs HEGEMONY_IT_OP_SERVICE_ACCOUNT_TOKEN and HEGEMONY_IT_OP_VAULT"
     cmds:
