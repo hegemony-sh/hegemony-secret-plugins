@@ -65,15 +65,16 @@ class DopplerRateLimitError(DopplerError):
 
 def scrub(text: str, secrets: Iterable[str]) -> str:
     """``text`` cut to a readable length, with every one of ``secrets`` masked."""
-    # Each secret as sent, and as it reads inside the JSON an error body is turned
-    # into (quotes, backslashes and newlines escaped; non-ASCII as-is or as \u
-    # escapes), longest first so no part of a longer one is left.
+    # Each secret as sent, and as it reads inside JSON (quotes, backslashes and
+    # newlines escaped; non-ASCII as-is or as \u escapes; "$" as the plugin
+    # writes it, \u0024), longest first so no part of a longer one is left.
     forms: set[str] = set()
     for secret in secrets:
         if secret:
             forms.add(secret)
-            forms.add(json.dumps(secret, ensure_ascii=False)[1:-1])
-            forms.add(json.dumps(secret)[1:-1])
+            for encoded in (json.dumps(secret, ensure_ascii=False), json.dumps(secret)):
+                forms.add(encoded[1:-1])
+                forms.add(encoded[1:-1].replace("$", "\\u0024"))
     for form in sorted(forms, key=len, reverse=True):
         text = text.replace(form, "***")
     text = " ".join(text.split())
@@ -112,8 +113,13 @@ def server_message(response: httpx.Response) -> str:
     return "unexpected error body"
 
 
-def retry_after(response: httpx.Response) -> float:
-    """Seconds a 429 asks the client to wait, within ``[0.5, MAX_RETRY_AFTER_SECONDS]``."""
+def retry_after(response: httpx.Response) -> float | None:
+    """Seconds a 429 asks the client to wait (at least 0.5), or ``None`` past the budget.
+
+    A wait longer than ``MAX_RETRY_AFTER_SECONDS`` is not shortened: a retry
+    before Doppler allows one would only be refused again, so the caller gives up.
+    Without a usable ``Retry-After`` the wait is one second.
+    """
     value = response.headers.get("Retry-After", "")
     try:
         seconds = float(value)
@@ -121,7 +127,9 @@ def retry_after(response: httpx.Response) -> float:
         seconds = 1.0
     if math.isnan(seconds):
         seconds = 1.0
-    return min(max(seconds, 0.5), MAX_RETRY_AFTER_SECONDS)
+    if seconds > MAX_RETRY_AFTER_SECONDS:
+        return None
+    return max(seconds, 0.5)
 
 
 class DopplerClient:
@@ -191,6 +199,9 @@ class DopplerClient:
             if response.status_code != 429 or attempt == MAX_RATE_LIMIT_RETRIES:
                 return response
             wait = retry_after(response)
+            if wait is None:
+                # Doppler asks for a longer wait than a call should block for.
+                return response
             logger.info("Doppler rate limit hit; retrying in %.1f s", wait)
             self._sleep(wait)
         raise AssertionError("unreachable")  # pragma: no cover

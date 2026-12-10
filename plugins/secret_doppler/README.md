@@ -41,10 +41,12 @@ The plugin talks to Doppler's REST API (`https://api.doppler.com`) with
 | `test()` | `GET /v3/configs/config/secrets/names` |
 
 - The **token** is sent as a bearer token on every request and nowhere else.
-  Errors mask it, and every value a request sent.
+  Errors mask it, and every value a request sent or replaced, each field on
+  its own as well as the whole mapping.
 - **Redirects are never followed**, because the token would travel with them.
 - A **429** (rate limit) is retried up to three times, after the wait Doppler
-  asks for (at most 10 seconds each).
+  asks for. When Doppler asks for more than 10 seconds, the call fails at once
+  with a rate-limit error instead of retrying early.
 - **Nothing is cached**: each call sees the config as it is.
 - Requests ask Doppler to leave out its own `DOPPLER_*` secrets and dynamic
   secrets: the plugin never issues a dynamic secret lease.

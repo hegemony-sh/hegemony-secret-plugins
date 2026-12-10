@@ -63,6 +63,7 @@ class FakeDoppler:
         self.read_only = False
         self.restricted: set[str] = set()
         self.rate_limited = 0
+        self.retry_after = "2"
         self.change_before_write: str | None = None
         self.requests: list[httpx.Request] = []
 
@@ -76,7 +77,9 @@ class FakeDoppler:
         self.requests.append(request)
         if self.rate_limited:
             self.rate_limited -= 1
-            return httpx.Response(429, headers={"Retry-After": "2"}, json={"messages": ["slow"]})
+            return httpx.Response(
+                429, headers={"Retry-After": self.retry_after}, json={"messages": ["slow"]}
+            )
         token = request.headers.get("Authorization", "").removeprefix("Bearer ")
         if token not in (SERVICE_TOKEN, ACCOUNT_TOKEN):
             return self._error(401, "Invalid Auth token")
@@ -336,9 +339,29 @@ def test_server_message_and_scrub():
 
 
 def test_retry_after_is_bounded():
-    assert retry_after(httpx.Response(429, headers={"Retry-After": "120"})) == 10.0
+    assert retry_after(httpx.Response(429, headers={"Retry-After": "3"})) == 3.0
+    assert retry_after(httpx.Response(429, headers={"Retry-After": "0.1"})) == 0.5
     assert retry_after(httpx.Response(429, headers={"Retry-After": "nan"})) == 1.0
     assert retry_after(httpx.Response(429)) == 1.0
+    # Longer than a call should block: no shortened wait, the caller gives up.
+    assert retry_after(httpx.Response(429, headers={"Retry-After": "120"})) is None
+
+
+def test_a_long_rate_limit_wait_is_not_cut_short(fake: FakeDoppler):
+    waits: list[float] = []
+    client = DopplerClient(
+        token=SERVICE_TOKEN,
+        timeout=1,
+        transport=httpx.MockTransport(fake.handler),
+        sleep=waits.append,
+    )
+    fake.rate_limited = 10
+    fake.retry_after = "120"
+
+    with pytest.raises(DopplerRateLimitError):
+        client.request("GET", "/v3/configs/config/secrets/names", what="list secrets")
+    assert waits == []
+    assert len(fake.requests) == 1
 
 
 def test_redirects_are_not_followed():
@@ -580,6 +603,29 @@ def test_errors_never_quote_values(backend: DopplerBackend, fake: FakeDoppler):
     with pytest.raises(DopplerError) as excinfo:
         backend.write("a", {"k": "rotated"})
     assert "rotated" not in str(excinfo.value)
+    assert "hunter2" not in str(excinfo.value)
+
+
+def test_errors_never_quote_a_single_field(backend: DopplerBackend, fake: FakeDoppler):
+    backend.write("a", {"user": "admin-old", "password": "hunter2"})
+
+    def echo(request: httpx.Request) -> httpx.Response:
+        if request.method == "POST":
+            # A server message that quotes fields one by one, old and new, one of
+            # them as the plugin escapes it.
+            return httpx.Response(
+                400, json={"messages": ["bad hunter2, rotated, admin-old, \\u0024{x}y"]}
+            )
+        return fake.handler(request)
+
+    backend._client._http._transport = httpx.MockTransport(echo)  # noqa: SLF001
+    with pytest.raises(DopplerError) as excinfo:
+        backend.write("a", {"user": "admin-new", "password": "rotated", "t": "${x}y"})
+    message = str(excinfo.value)
+    for value in ("hunter2", "rotated", "admin-old", "{x}y"):
+        assert value not in message
+    with pytest.raises(DopplerError) as excinfo:
+        backend.delete("a")
     assert "hunter2" not in str(excinfo.value)
 
 

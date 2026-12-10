@@ -224,3 +224,13 @@ def decode_mapping(raw: Any) -> dict[str, str] | None:
 def is_hegemony_value(raw: Any) -> bool:
     """Whether a value is one Hegemony writes: a JSON object of text."""
     return decode_mapping(raw) is not None
+
+
+def field_values(value: Any) -> list[str]:
+    """Every text an error must not show for ``value``: a mapping's field values,
+    or a raw secret value with, when it holds one, its mapping's field values."""
+    if isinstance(value, Mapping):
+        return [str(field) for field in value.values()]
+    if not isinstance(value, str):
+        return []
+    return [value, *(decode_mapping(value) or {}).values()]

@@ -285,7 +285,8 @@ class DopplerBackend:
                     return
                 change["originalName"] = name
                 change["originalValue"] = raw
-            sent = [value, *([raw] if isinstance(raw, str) else [])]
+            # Mask in errors the values as sent and each field on its own.
+            sent = [value, *_mapping.field_values(data), *_mapping.field_values(raw)]
             try:
                 self._client.request(
                     "POST",
@@ -332,7 +333,7 @@ class DopplerBackend:
                     _SECRETS_PATH,
                     json={**self._scope(), "change_requests": [change]},
                     what="delete a secret",
-                    sent_values=[raw],
+                    sent_values=_mapping.field_values(raw),
                 )
             except DopplerNotFoundError:
                 # Someone else deleted it after the read.
