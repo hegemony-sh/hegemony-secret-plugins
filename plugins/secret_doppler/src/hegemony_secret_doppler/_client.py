@@ -205,7 +205,7 @@ class DopplerClient:
         what: str,
         sent_values: Iterable[str] = (),
     ) -> dict[str, Any]:
-        """Send an authenticated request and return its JSON object.
+        """Send an authenticated request and return its JSON object (``{}`` for no body).
 
         Raises:
             DopplerAuthError: HTTP 401.
@@ -236,6 +236,9 @@ class DopplerClient:
                     f"Doppler kept refusing {what} for its rate limit: {message}", status=status
                 )
             raise DopplerError(f"Doppler {what} failed (HTTP {status}): {message}", status=status)
+        if status == 204 or not response.content:
+            # A success without a body, such as the 204 of a delete.
+            return {}
         body = parse_json(response)
         if not isinstance(body, dict):
             raise DopplerError(

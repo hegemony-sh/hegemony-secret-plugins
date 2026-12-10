@@ -36,7 +36,7 @@ The plugin talks to Doppler's REST API (`https://api.doppler.com`) with
 |---|---|
 | `read(path)` | `GET /v3/configs/config/secrets?secrets=<name>` |
 | `write(path, data)` | the read, then `POST /v3/configs/config/secrets` with one change request |
-| `delete(path)` | the read, then `DELETE /v3/configs/config/secret?name=<name>` |
+| `delete(path)` | the read, then `POST /v3/configs/config/secrets` with one change request that deletes it |
 | `list(path)` | `GET /v3/configs/config/secrets/names` |
 | `test()` | `GET /v3/configs/config/secrets/names` |
 
@@ -129,7 +129,9 @@ Rules:
   secret whose value is not a JSON object of text: a person made it, and
   something else may expect that plain value. Writing the same mapping again
   sends nothing.
-- **delete** deletes the secret. A missing secret is not an error. A secret
+- **delete** deletes the secret. Like a write, the change names the value it
+  expects, so a value someone saved since the read is never deleted. A missing
+  secret is not an error. A secret
   whose value is not a JSON object of text is never deleted from Hegemony.
 - **list** shows the folders (with a trailing `/`) and then the secrets directly
   under a path.

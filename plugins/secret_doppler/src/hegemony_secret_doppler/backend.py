@@ -11,7 +11,8 @@ for the HTTP side. Nothing is cached: each call sees the config as it is.
 - read: ``GET /v3/configs/config/secrets`` for the one name
 - write: that read, then ``POST /v3/configs/config/secrets`` with one change
   request that names the value it expects to replace
-- delete: that read, then ``DELETE /v3/configs/config/secret``
+- delete: that read, then ``POST /v3/configs/config/secrets`` with one change
+  request that deletes the secret only if it still holds the value read
 - list and test: ``GET /v3/configs/config/secrets/names``
 """
 
@@ -33,7 +34,6 @@ logger = logging.getLogger(__name__)
 
 DEFAULT_TIMEOUT_SECONDS = 30
 _SECRETS_PATH = "/v3/configs/config/secrets"
-_SECRET_PATH = "/v3/configs/config/secret"
 _NAMES_PATH = "/v3/configs/config/secrets/names"
 _MAX_TOKEN_CHARS = 1_000
 _MAX_SCOPE_CHARS = 256
@@ -300,6 +300,10 @@ class DopplerBackend:
     def delete(self, path: str) -> None:
         """Delete the secret at ``path``; a missing one is not an error.
 
+        The change names the value the read found, so Doppler refuses it when
+        someone changed the secret in between: a value saved meanwhile, plain or
+        not, is never deleted.
+
         Raises:
             ValueError: If ``path`` is malformed, or the secret holds a value Hegemony
                 does not write.
@@ -315,12 +319,20 @@ class DopplerBackend:
                     f"Doppler secret {name} holds a value Hegemony did not write; "
                     "refusing to delete it. Delete it in Doppler."
                 )
+            change = {
+                "name": name,
+                "originalName": name,
+                "value": raw,
+                "originalValue": raw,
+                "shouldDelete": True,
+            }
             try:
                 self._client.request(
-                    "DELETE",
-                    _SECRET_PATH,
-                    params={**self._scope(), "name": name},
+                    "POST",
+                    _SECRETS_PATH,
+                    json={**self._scope(), "change_requests": [change]},
                     what="delete a secret",
+                    sent_values=[raw],
                 )
             except DopplerNotFoundError:
                 # Someone else deleted it after the read.

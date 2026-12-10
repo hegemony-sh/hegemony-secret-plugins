@@ -63,7 +63,6 @@ class FakeDoppler:
         self.read_only = False
         self.restricted: set[str] = set()
         self.rate_limited = 0
-        self.vanish_before_delete = False
         self.change_before_write: str | None = None
         self.requests: list[httpx.Request] = []
 
@@ -115,12 +114,11 @@ class FakeDoppler:
             return self._change(payload["change_requests"])
         if request.method == "DELETE" and path == "/v3/configs/config/secret":
             name = body["name"][0]
-            if self.vanish_before_delete:
-                self.secrets.pop(name, None)
             if name not in self.secrets:
                 return self._error(404, "Could not find requested secret")
             del self.secrets[name]
-            return httpx.Response(200, json={"success": True})
+            # Doppler answers a delete with 204 and no body.
+            return httpx.Response(204)
         return self._error(404, "no such endpoint")
 
     def _change(self, changes: list[dict[str, Any]]) -> httpx.Response:
@@ -131,15 +129,18 @@ class FakeDoppler:
             name, value = change["name"], change["value"]
             if not _CLASSIC.fullmatch(name):
                 return self._error(400, f"Invalid secret name {name}")
-            for reference in _REFERENCE.findall(value):
-                if reference not in self.secrets:
-                    return self._error(400, f"Invalid secret reference {reference}")
             original = change.get("originalName")
             if original is not None and (
                 original not in self.secrets
                 or ("originalValue" in change and self.secrets[original] != change["originalValue"])
             ):
                 return self._error(400, "The secret changed since it was read")
+            if change.get("shouldDelete"):
+                del self.secrets[name]
+                continue
+            for reference in _REFERENCE.findall(value):
+                if reference not in self.secrets:
+                    return self._error(400, f"Invalid secret reference {reference}")
             self.secrets[name] = value
         return httpx.Response(200, json={"secrets": {}, "success": True})
 
@@ -352,6 +353,15 @@ def test_redirects_are_not_followed():
         client.request("GET", "/v3/me", what="test")
 
 
+def test_a_success_without_a_body_is_an_empty_object():
+    client = DopplerClient(
+        token=SERVICE_TOKEN,
+        timeout=1,
+        transport=httpx.MockTransport(lambda _request: httpx.Response(204)),
+    )
+    assert client.request("DELETE", "/v3/configs/config/secret", what="delete a secret") == {}
+
+
 def test_network_errors_never_quote_the_token():
     def fail(_request: httpx.Request) -> httpx.Response:
         raise httpx.ConnectError(f"boom {SERVICE_TOKEN}")
@@ -463,12 +473,29 @@ def test_a_restricted_value_is_an_error(backend: DopplerBackend, fake: FakeDoppl
 
 def test_delete_of_a_missing_secret_is_not_an_error(backend: DopplerBackend, fake: FakeDoppler):
     backend.delete("never-written")
+
+    assert fake.secrets == {}
+
+
+def test_delete_names_the_value_it_removes(backend: DopplerBackend, fake: FakeDoppler):
     backend.write("a", {"k": "v"})
-    fake.vanish_before_delete = True
 
     backend.delete("a")
 
     assert fake.secrets == {}
+    change = json.loads(fake.requests[-1].content)["change_requests"][0]
+    assert change["shouldDelete"] is True
+    assert change["originalValue"] == '{"k":"v"}'
+
+
+def test_a_value_saved_after_the_check_is_not_deleted(backend: DopplerBackend, fake: FakeDoppler):
+    backend.write("a", {"k": "v"})
+    # A person types a plain value between the plugin's read and its delete.
+    fake.change_before_write = "typed by hand"
+
+    with pytest.raises(DopplerError, match="changed since it was read"):
+        backend.delete("a")
+    assert fake.secrets["HEGEMONY__A"] == "typed by hand"
 
 
 def test_list_shows_only_hegemony_names_under_the_prefix(make_backend, fake: FakeDoppler):
