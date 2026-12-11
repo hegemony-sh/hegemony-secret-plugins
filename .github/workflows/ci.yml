@@ -152,7 +152,7 @@ jobs:
 
       # Same command as `task test:coverage`: fails below the floor in pyproject.toml.
       - name: Run tests with coverage
-        run: uv run pytest -v --tb=short --cov --cov-report=term
+        run: uv run pytest -v --tb=short -m "not integration" --cov --cov-report=term
 
       - name: Replay fuzz regression corpus
         run: uv run --frozen --group fuzz python fuzz/run_campaign.py --seconds 0

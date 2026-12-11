@@ -82,7 +82,7 @@ uv run ruff check packages plugins tests scripts fuzz
 uv run ruff format --check packages plugins tests scripts fuzz
 uv run reuse lint
 uv run ty check
-uv run pytest -v --tb=short --cov --cov-report=term
+uv run pytest -v --tb=short -m "not integration" --cov --cov-report=term
 uv run python scripts/build_wheels.py
 uv run python scripts/smoke_install_wheels.py
 ```

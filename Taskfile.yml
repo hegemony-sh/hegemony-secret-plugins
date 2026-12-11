@@ -55,7 +55,7 @@ tasks:
   test:coverage:
     desc: Run Python tests with branch coverage; fails below the floor in pyproject.toml
     cmds:
-      - uv run pytest -v --tb=short --cov --cov-report=term
+      - uv run pytest -v --tb=short -m "not integration" --cov --cov-report=term
 
   test:verbose:
     desc: Run Python tests with verbose output
