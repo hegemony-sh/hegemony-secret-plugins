@@ -54,7 +54,7 @@ jobs:
     # release credential, so what runs must be the reviewed code. The comment names the branch the pin was taken from; bump
     # the SHA in a pull request to pick up a change merged there (the
     # workflow's own release-tools lockfile moves with it).
-    uses: hegemony-sh/hegemony-github-workflows/.github/workflows/plugin-release.yml@a21b8329039bc828e7bf16d8737d42ffd7ad2f69 # main
+    uses: hegemony-sh/hegemony-github-workflows/.github/workflows/plugin-release.yml@6dde9f5f7143caecba091a363eabc46539d437aa # main
     # The union of what the called workflow's jobs need; it narrows per job
     # (contents: read for the release, which only checks out this repository:
     # the release commit, tag and Release are made with the App token;
