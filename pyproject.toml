@@ -18,6 +18,7 @@ dev = [
     "pre-commit>=3.8.0",
     "pytest>=9.0.3",
     "pytest-asyncio>=0.23.0",
+    "pytest-cov>=7.0.0",
     "reuse>=6.2.0",
     "ruff>=0.14.13",
     "ty>=0.0.14",
@@ -83,6 +84,19 @@ pythonpath = ["."]
 markers = [
     "integration: needs a live backend server; scripts/run_integration.py starts one",
 ]
+
+# Coverage of the shipped code (the SDK and the backends), branches included,
+# by the unit tests alone: the integration tests skip without a live server.
+# `task test:coverage` and CI fail below `fail_under`. Raise it when coverage
+# rises; lowering it needs a reason in the pull request.
+[tool.coverage.run]
+branch = true
+source = ["packages", "plugins"]
+
+[tool.coverage.report]
+fail_under = 95
+show_missing = true
+skip_covered = true
 
 [tool.ty.environment]
 python-version = "3.11"

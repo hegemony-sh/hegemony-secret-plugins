@@ -52,6 +52,11 @@ tasks:
     cmds:
       - uv run pytest
 
+  test:coverage:
+    desc: Run Python tests with branch coverage; fails below the floor in pyproject.toml
+    cmds:
+      - uv run pytest -v --tb=short --cov --cov-report=term
+
   test:verbose:
     desc: Run Python tests with verbose output
     cmds:
@@ -234,6 +239,6 @@ tasks:
     cmds:
       - task: sync
       - task: lint
-      - task: test
+      - task: test:coverage
       - task: build
       - task: smoke

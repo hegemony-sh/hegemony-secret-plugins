@@ -150,8 +150,9 @@ jobs:
       - name: Type check
         run: uv run ty check
 
-      - name: Run tests
-        run: uv run pytest -v --tb=short
+      # Same command as `task test:coverage`: fails below the floor in pyproject.toml.
+      - name: Run tests with coverage
+        run: uv run pytest -v --tb=short --cov --cov-report=term
 
       - name: Replay fuzz regression corpus
         run: uv run --frozen --group fuzz python fuzz/run_campaign.py --seconds 0

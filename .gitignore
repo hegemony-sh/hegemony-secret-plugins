@@ -12,3 +12,8 @@ __pycache__/
 .ruff_cache/
 .ty_cache/
 *.egg-info/
+
+# Coverage data from `task test:coverage`
+.coverage
+.coverage.*
+htmlcov/

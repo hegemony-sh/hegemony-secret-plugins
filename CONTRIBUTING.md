@@ -82,10 +82,15 @@ uv run ruff check packages plugins tests scripts fuzz
 uv run ruff format --check packages plugins tests scripts fuzz
 uv run reuse lint
 uv run ty check
-uv run pytest
+uv run pytest -v --tb=short --cov --cov-report=term
 uv run python scripts/build_wheels.py
 uv run python scripts/smoke_install_wheels.py
 ```
+
+The test command measures line and branch coverage of `packages/` and
+`plugins/` by the unit tests and fails below `fail_under` in `pyproject.toml`
+(`task test:coverage` runs it). When a change raises coverage, raise the floor
+with it; a pull request that lowers the floor says why.
 
 `task md:lint` lints the Markdown, and `task precommit` runs every pre-commit
 hook, including typos, Zizmor and Gitleaks. Gitleaks reads
