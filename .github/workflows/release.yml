@@ -54,7 +54,7 @@ jobs:
     # release credential, so what runs must be the reviewed code. The comment names the branch the pin was taken from; bump
     # the SHA in a pull request to pick up a change merged there (the
     # workflow's own release-tools lockfile moves with it).
-    uses: hegemony-sh/hegemony-github-workflows/.github/workflows/plugin-release.yml@e914fd348f063e646583e1e8f72871ae52f0c593 # main
+    uses: hegemony-sh/hegemony-github-workflows/.github/workflows/plugin-release.yml@4788d3925e6e16b336597ef139a9b7018b6f09bc # main
     # The union of what the called workflow's jobs need; it narrows per job
     # (contents: read for the release, which only checks out this repository:
     # the release commit, tag and Release are made with the App token;
@@ -151,7 +151,7 @@ jobs:
   pypi-verify:
     name: PyPI
     needs: [release, pypi]
-    uses: hegemony-sh/hegemony-github-workflows/.github/workflows/pypi-verify.yml@e914fd348f063e646583e1e8f72871ae52f0c593 # main
+    uses: hegemony-sh/hegemony-github-workflows/.github/workflows/pypi-verify.yml@4788d3925e6e16b336597ef139a9b7018b6f09bc # main
     permissions:
       contents: read
     with:
