@@ -959,6 +959,7 @@ def test_retry_after_is_bounded():
     assert retry_after(response("nan")) == 1.0
     assert retry_after(response("soon")) == 1.0
     assert retry_after(response("Wed, 21 Oct 2015 07:28:00 GMT")) == 0.5
+    assert retry_after(response("Wed, 21 Oct 9999999999 07:28:00 GMT")) == 1.0
 
 
 def test_retry_after_may_be_a_date():
