@@ -14,6 +14,8 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
+from email.utils import format_datetime
 from typing import Any
 
 import httpx
@@ -955,7 +957,13 @@ def test_retry_after_is_bounded():
     assert retry_after(response("3600")) == 10.0
     assert retry_after(response("-5")) == 0.5
     assert retry_after(response("nan")) == 1.0
-    assert retry_after(response("Wed, 21 Oct 2015 07:28:00 GMT")) == 1.0
+    assert retry_after(response("soon")) == 1.0
+    assert retry_after(response("Wed, 21 Oct 2015 07:28:00 GMT")) == 0.5
+
+
+def test_retry_after_may_be_a_date():
+    when = format_datetime(datetime.now(UTC) + timedelta(seconds=8), usegmt=True)
+    assert 5 < retry_after(httpx.Response(429, headers={"Retry-After": when})) <= 8
 
 
 @pytest.mark.parametrize("status", [200, 400, 403])

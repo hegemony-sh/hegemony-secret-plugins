@@ -16,6 +16,7 @@ scrubbed of the client secret, the access token and any value the request sent.
 
 from __future__ import annotations
 
+import email.utils
 import json
 import logging
 import math
@@ -23,6 +24,7 @@ import ssl
 import threading
 import time
 from collections.abc import Iterable, Mapping
+from datetime import UTC
 from typing import Any
 
 import httpx
@@ -131,7 +133,14 @@ def retry_after(response: httpx.Response) -> float:
     try:
         seconds = float(value)
     except ValueError:
-        seconds = 1.0
+        try:
+            when = email.utils.parsedate_to_datetime(value)
+        except (TypeError, ValueError):
+            seconds = 1.0
+        else:
+            if when.tzinfo is None:
+                when = when.replace(tzinfo=UTC)
+            seconds = when.timestamp() - time.time()
     if math.isnan(seconds):
         seconds = 1.0
     return min(max(seconds, 0.5), MAX_RETRY_AFTER_SECONDS)
