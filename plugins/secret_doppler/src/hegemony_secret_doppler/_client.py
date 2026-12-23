@@ -17,11 +17,13 @@ scrubbed of the token and of any value the request sent.
 
 from __future__ import annotations
 
+import email.utils
 import json
 import logging
 import math
 import time
 from collections.abc import Iterable, Mapping
+from datetime import UTC
 from typing import Any
 
 import httpx
@@ -124,7 +126,14 @@ def retry_after(response: httpx.Response) -> float | None:
     try:
         seconds = float(value)
     except ValueError:
-        seconds = 1.0
+        try:
+            when = email.utils.parsedate_to_datetime(value)
+        except (OverflowError, TypeError, ValueError):
+            seconds = 1.0
+        else:
+            if when.tzinfo is None:
+                when = when.replace(tzinfo=UTC)
+            seconds = when.timestamp() - time.time()
     if math.isnan(seconds):
         seconds = 1.0
     if seconds > MAX_RETRY_AFTER_SECONDS:

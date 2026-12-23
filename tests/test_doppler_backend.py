@@ -19,6 +19,8 @@ import json
 import os
 import re
 from collections.abc import Callable, Iterator
+from datetime import UTC, datetime, timedelta
+from email.utils import format_datetime
 from typing import Any
 from urllib.parse import parse_qs
 
@@ -364,8 +366,21 @@ def test_retry_after_is_bounded():
     assert retry_after(httpx.Response(429, headers={"Retry-After": "0.1"})) == 0.5
     assert retry_after(httpx.Response(429, headers={"Retry-After": "nan"})) == 1.0
     assert retry_after(httpx.Response(429)) == 1.0
+    huge_year = "Wed, 21 Oct 9999999999 07:28:00 GMT"
+    assert retry_after(httpx.Response(429, headers={"Retry-After": huge_year})) == 1.0
     # Longer than a call should block: no shortened wait, the caller gives up.
     assert retry_after(httpx.Response(429, headers={"Retry-After": "120"})) is None
+
+
+def test_retry_after_may_be_a_date():
+    def asked(seconds: int) -> float | None:
+        when = format_datetime(datetime.now(UTC) + timedelta(seconds=seconds), usegmt=True)
+        return retry_after(httpx.Response(429, headers={"Retry-After": when}))
+
+    wait = asked(8)
+    assert wait is not None and 5 < wait <= 8
+    assert asked(-60) == 0.5
+    assert asked(120) is None
 
 
 def test_a_long_rate_limit_wait_is_not_cut_short(fake: FakeDoppler):
