@@ -565,7 +565,7 @@ requires-dist = [
 
 [[package]]
 name = "hegemony-secret-doppler"
-version = "0.9.0"
+version = "0.9.1"
 source = { editable = "plugins/secret_doppler" }
 dependencies = [
     { name = "hegemony-secret-sdk" },
@@ -580,7 +580,7 @@ requires-dist = [
 
 [[package]]
 name = "hegemony-secret-infisical"
-version = "0.7.1"
+version = "0.9.1"
 source = { editable = "plugins/secret_infisical" }
 dependencies = [
     { name = "hegemony-secret-sdk" },

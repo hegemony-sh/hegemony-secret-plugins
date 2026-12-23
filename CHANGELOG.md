@@ -1,3 +1,24 @@
+## [0.9.1](https://github.com/hegemony-sh/hegemony-secret-plugins/compare/v0.9.0...v0.9.1) (2026-12-23)
+
+### Bug Fixes
+
+* **doppler,infisical:** read a Retry-After given as a date ([09f1e51](https://github.com/hegemony-sh/hegemony-secret-plugins/commit/09f1e5116d6c4befcac251a90dcb70a994344945))
+* **doppler,infisical:** survive an unreadable Retry-After date ([fea3e0e](https://github.com/hegemony-sh/hegemony-secret-plugins/commit/fea3e0e6edfa5aa6dede57c1c6045414706166a2))
+
+
+### Package versions at this tag
+
+| Package | Version | Published by this release |
+| --- | --- | --- |
+| `hegemony-secret-sdk` | 0.7.1 |  |
+| `hegemony-secret-vault` | 0.7.1 |  |
+| `hegemony-secret-1password` | 0.7.1 |  |
+| `hegemony-secret-bitwarden` | 0.7.1 |  |
+| `hegemony-secret-bitwarden-sm` | 0.8.0 |  |
+| `hegemony-secret-conjur` | 0.7.1 |  |
+| `hegemony-secret-doppler` | 0.9.1 | yes |
+| `hegemony-secret-infisical` | 0.9.1 | yes |
+
 ## [0.9.0](https://github.com/hegemony-sh/hegemony-secret-plugins/compare/v0.8.0...v0.9.0) (2026-12-10)
 
 ### Features
