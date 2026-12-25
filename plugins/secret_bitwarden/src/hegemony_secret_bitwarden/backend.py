@@ -777,3 +777,18 @@ class BitwardenBackend:
         with self._lock:
             self._cli.restart()
             self._refresh()
+
+    def check_health(self) -> None:
+        """Verify that secrets can be read now, without starting the CLI afresh.
+
+        For a check that repeats, such as the platform health page: :meth:`test` ends
+        the running CLI and signs in again, which takes seconds and holds up every
+        read meanwhile. This reads as :meth:`read` does: a vault synced within
+        ``cache_ttl_seconds`` answers at once, otherwise the running CLI syncs, which
+        fails when the server is down or refuses the session. Only :meth:`test` tries
+        the configured credentials themselves.
+
+        Raises:
+            Exception: If the vault cannot be read.
+        """
+        self._current()
