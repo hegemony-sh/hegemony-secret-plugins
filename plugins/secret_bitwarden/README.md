@@ -253,7 +253,8 @@ does not read `NO_PROXY`.
   error above.
 - **Processes.** Each API and worker process starts its own `bw` on first use
   and keeps it until the backend is reconfigured or the process exits. Testing
-  the backend from its settings page logs in afresh every time. If `bw serve`
+  the backend from its settings page logs in afresh every time; the platform
+  health page only checks that the running `bw` can still sync. If `bw serve`
   dies, the next request starts it again.
 - **Logins.** Vaultwarden limits login attempts per address
   (`LOGIN_RATELIMIT_MAX_BURST`, ten by default); many workers starting at once

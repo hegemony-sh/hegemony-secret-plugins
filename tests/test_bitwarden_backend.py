@@ -760,6 +760,28 @@ def test_test_starts_the_cli_afresh_and_reads_the_organization(cli):
     assert ("GET", "/list/object/items") in cli.calls
 
 
+def test_check_health_reads_like_a_secret_read_and_keeps_the_cli_running(cli, monkeypatch):
+    cli.add("db", [NETWORK])
+    backend = make(cli)
+    backend.read("Network/db")
+    calls = list(cli.calls)
+    backend.check_health()
+    assert (cli.calls, cli.restarts) == (calls, 0)
+
+    # Once the cached vault is too old it takes a sync, and a failing one is reported.
+    backend = make(cli, cache_ttl_seconds=0)
+    backend.check_health()
+    assert cli.calls.count(("POST", "/sync")) == 2
+
+    def down(*_args, **_kwargs):
+        raise BitwardenCliError("server unreachable")
+
+    monkeypatch.setattr(cli, "request", down)
+    with pytest.raises(BitwardenCliError, match="unreachable"):
+        backend.check_health()
+    assert cli.restarts == 0
+
+
 def test_close_stops_the_cli(cli):
     backend = make(cli)
     backend.close()
