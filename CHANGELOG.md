@@ -1,3 +1,23 @@
+## [0.9.2](https://github.com/hegemony-sh/hegemony-secret-plugins/compare/v0.9.1...v0.9.2) (2026-12-25)
+
+### Bug Fixes
+
+* **bitwarden:** add a health check that keeps the CLI running ([36f3d1b](https://github.com/hegemony-sh/hegemony-secret-plugins/commit/36f3d1bc8a4734efc1da88724080ef0118dbc9a1))
+
+
+### Package versions at this tag
+
+| Package | Version | Published by this release |
+| --- | --- | --- |
+| `hegemony-secret-sdk` | 0.7.1 |  |
+| `hegemony-secret-vault` | 0.7.1 |  |
+| `hegemony-secret-1password` | 0.7.1 |  |
+| `hegemony-secret-bitwarden` | 0.9.2 | yes |
+| `hegemony-secret-bitwarden-sm` | 0.8.0 |  |
+| `hegemony-secret-conjur` | 0.7.1 |  |
+| `hegemony-secret-doppler` | 0.9.1 |  |
+| `hegemony-secret-infisical` | 0.9.1 |  |
+
 ## [0.9.1](https://github.com/hegemony-sh/hegemony-secret-plugins/compare/v0.9.0...v0.9.1) (2026-12-23)
 
 ### Bug Fixes
