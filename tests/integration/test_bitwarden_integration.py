@@ -29,6 +29,7 @@ Two targets, chosen by the environment:
 from __future__ import annotations
 
 import os
+import time
 import uuid
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -197,6 +198,18 @@ def test_write_outside_any_collection_is_refused(backend: Any, run_prefix: str) 
         backend.write(f"no-such-collection-{run_prefix}/x", {"a": "b"})
 
 
+def _read_once_listed(backend: Any, path: str, timeout: float = 15.0) -> dict[str, str] | None:
+    """Read an item another app has just made, once the CLI lists it.
+
+    Right after a change ``bw`` can still list the vault as it was. The plugin waits
+    for its own writes; for a change made elsewhere, the test has to.
+    """
+    deadline = time.monotonic() + timeout
+    while (fields := backend.read(path)) is None and time.monotonic() < deadline:
+        time.sleep(0.25)
+    return fields
+
+
 @needs_vaultwarden
 def test_reads_a_login_item_and_refuses_to_replace_it(
     backend: Any, site: Site, run_prefix: str
@@ -206,7 +219,7 @@ def test_reads_a_login_item_and_refuses_to_replace_it(
     site.organization.add_login(site.collection, name, own_key=True)
     path = f"{site.collection}/{name}"
 
-    assert backend.read(path) == {
+    assert _read_once_listed(backend, path) == {
         "username": "admin",
         "password": "hunter2",
         "notes": "rack 12",
