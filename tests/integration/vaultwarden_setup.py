@@ -41,6 +41,8 @@ _DEVICE = {
     "deviceIdentifier": "00000000-0000-4000-8000-0000000000a1",
     "deviceName": "hegemony-integration-tests",
 }
+# Vaultwarden 1.38 refuses a login without this header, as Bitwarden's own server does.
+_CLIENT_HEADERS = {"Bitwarden-Client-Version": "2026.11.1"}
 
 
 def _b64(data: bytes) -> str:
@@ -114,7 +116,7 @@ class Account:
         return f"Account({self.email!r}, <credentials redacted>)"
 
     def _call(self, method: str, path: str, *, json_body: Any = None, form: Any = None) -> Any:
-        headers = {"Accept": "application/json"}
+        headers = {"Accept": "application/json", **_CLIENT_HEADERS}
         data = None
         if json_body is not None:
             data = json.dumps(json_body).encode()
