@@ -24,8 +24,11 @@ permissions: {}
 jobs:
   scope:
     name: Choose packages
-    # semantic-release releases from main only.
-    if: github.ref == 'refs/heads/main'
+    # From main, or from a maintenance branch (X.Y.x). `.releaserc.json` has
+    # the exact names: semantic-release publishes nothing from another branch.
+    if: >-
+      github.ref == 'refs/heads/main'
+      || (startsWith(github.ref, 'refs/heads/') && endsWith(github.ref, '.x'))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -83,8 +86,8 @@ jobs:
   # The PyPI upload lives here, not in the shared workflow, because trusted
   # publishing does not work inside a reusable workflow. The trusted publisher
   # on PyPI names this repository, release.yml and the pypi environment
-  # (limited to main, with a required reviewer). The job uploads the
-  # release-assets artifact the called workflow built and attested.
+  # (limited to main and the maintenance branches, with a required
+  # reviewer). The job uploads the release-assets artifact the called workflow built and attested.
   pypi:
     name: Publish to PyPI
     needs: release
