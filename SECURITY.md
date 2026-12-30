@@ -84,8 +84,10 @@ packages use them makes the problem worse.
 Each release has one version number and bumps only the packages that changed
 (and every plugin when the SDK changes), so packages can skip versions; each
 package's CHANGELOG.md lists its own releases. Releases are immutable: a fix is published as a new release, never by replacing the assets of
-an existing one. Only the latest release receives security fixes; to get a fix,
-upgrade to it. The packages are on a 0.x line, so a minor version can change
+an existing one. Security fixes go into a new release from `main`; to get a
+fix, upgrade to it. When a supported Hegemony long-term-support line cannot move
+to that release, the fix is also released as a patch of the older version, from
+a [maintenance branch](CONTRIBUTING.md#maintenance-branches). The packages are on a 0.x line, so a minor version can change
 behaviour; the release notes of each version say what changed.
 
 ## Response targets

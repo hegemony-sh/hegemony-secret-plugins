@@ -435,6 +435,48 @@ python3 pypi-check/verify_pypi_release.py /tmp/vX.Y.Z/SHA256SUMS
 A change merged to the shared workflow reaches this repository through a pull
 request that bumps the pinned SHA.
 
+### Maintenance branches
+
+Fixes are released from `main`. A maintenance branch, named `X.Y.x` (`0.9.x`
+for the 0.9 releases), is created only when it is needed: a Hegemony
+long-term-support line needs a security fix, and it cannot move to the newest
+release of this repository. The platform's
+[security policy](https://github.com/hegemony-sh/hegemony/blob/main/SECURITY.md#supported-versions)
+says which lines are supported.
+
+A maintenance branch takes the security fix, what the fix needs to work, and
+repairs that keep the branch buildable. It releases patch versions only:
+semantic-release refuses a `feat` or a breaking change there, because the
+version would leave the `X.Y` range.
+
+1. Check that `main` has already released a newer minor version. Until it has,
+   semantic-release refuses to release from the branch, and the fix belongs on
+   `main`.
+2. Create the branch from the last tag of that minor version (`v0.9.2` here):
+
+   ```bash
+   git fetch origin --tags
+   git push origin 'refs/tags/v0.9.2^{commit}:refs/heads/0.9.x'
+   ```
+
+3. A repository admin protects the branch with the same rules and required
+   checks as `main`, keeps the release GitHub App as a bypass actor, and
+   allows the branch in the `pypi` environment. Rules for the pattern `*.*.x`
+   cover every later branch too.
+4. Open a pull request into the branch with the fix, cherry-picked with
+   `git cherry-pick -x`. When the tag is older than this section, first
+   cherry-pick the commit that added it: the workflows and `.releaserc.json`
+   run as they are on the branch.
+5. Start the release on the branch:
+
+   ```bash
+   gh workflow run release.yml --ref 0.9.x
+   ```
+
+6. Check that the newest release still has GitHub's "Latest" mark, and set it
+   back if it moved: `gh release edit <newest tag> --latest`.
+7. Move the plugin pin on the platform's `N.x` branch to the new tag.
+
 ## Fuzzing
 
 Atheris targets in `fuzz/` exercise Vault Transit keys and timeout configuration, Vault secret paths (the request URL must stay under `path_prefix` and the KV mount), 1Password reference paths and lookup errors, Bitwarden collection paths, server addresses and Bitwarden CLI output, Bitwarden Secrets Manager keys, values, config and `bws` error output, Conjur secret paths and keys, the policy text built from them, server addresses and variable listings, Doppler secret names, values, config and error bodies, and Infisical folder-name encoding, secret names, value wrapping, site addresses and error bodies.
